@@ -2,7 +2,7 @@
 	import CartItem from '$lib/CartItem.svelte';
 	import { goto } from '$app/navigation';
 	import { cartItems, removeFromCart, updateCartQuantity } from '$lib/cart';
-	import { recordPurchaseOrder } from '$lib/orders';
+	import { generateQrDataUrl } from '$lib/qr';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 
@@ -51,7 +51,8 @@
 	let qrPayload = $derived(
 		`QCU-COOP|${orderReference}|TOTAL:${(savedOrderTotal ?? checkoutTotal).toFixed(2)}|ITEMS:${savedOrderPieces || checkoutPieceCount}`
 	);
-	let qrCodeUrl = $derived(`https://api.qrserver.com/v1/create-qr-code/?size=220x220&format=svg&data=${encodeURIComponent(qrPayload)}`);
+	let qrCodeUrl = $state('');
+	let qrError = $state('');
 
 	$effect(() => {
 		const validItemKeys = $cartItems.map((item) => item.productId + item.sku);
@@ -67,6 +68,30 @@
 		}
 		if (validDeletionKeys.length !== deletionItemKeys.length) deletionItemKeys = validDeletionKeys;
 		knownCartItemKeys = validItemKeys;
+	});
+
+	$effect(() => {
+		if (checkoutStage !== 'qr') {
+			qrCodeUrl = '';
+			qrError = '';
+			return;
+		}
+
+		let active = true;
+		qrCodeUrl = '';
+		qrError = '';
+		void generateQrDataUrl(qrPayload, 220)
+			.then((url) => {
+				if (active) qrCodeUrl = url;
+			})
+			.catch((cause: unknown) => {
+				console.error('Could not generate the order QR code locally.', cause);
+				if (active) qrError = 'The order was saved, but its QR code could not be generated. View Purchase History to try again.';
+			});
+
+		return () => {
+			active = false;
+		};
 	});
 
 	function openCheckout() {
@@ -115,15 +140,6 @@
 			savedOrderNumber = result.orderNumber || orderReference;
 			savedOrderTotal = Number(result.totalAmount ?? checkoutTotal);
 			savedOrderPieces = checkoutPieceCount;
-			recordPurchaseOrder({
-				id: savedOrderNumber,
-				date: new Date().toISOString(),
-				status: 'Pending confirmation',
-				items: checkoutCartItems.map((item) => ({ ...item })),
-				subtotal: checkoutSubtotal,
-				discount: checkoutDiscount,
-				total: savedOrderTotal
-			});
 			for (const item of checkoutCartItems) removeFromCart(item.productId, item.sku);
 			checkoutItemKeys = [];
 			checkoutStage = 'qr';
@@ -136,7 +152,7 @@
 
 	function closeCheckout() {
 		if (checkoutStage === 'qr') {
-			void goto('/history', { invalidateAll: true });
+			void goto('/orders', { invalidateAll: true });
 			return;
 		}
 
@@ -277,11 +293,19 @@
 				<p class="modal-eyebrow">Order confirmed</p>
 				<h2 id="checkout-title">Order request saved</h2>
 				<p class="qr-copy">Show this order QR code to the cashier. Payment is completed at the counter.</p>
-				<div class="qr-code-frame"><img class="qr-code" src={qrCodeUrl} alt={`QR code for order ${orderReference}`} /></div>
+				<div class="qr-code-frame">
+					{#if qrCodeUrl}
+						<img class="qr-code" src={qrCodeUrl} alt={`QR code for order ${orderReference}`} />
+					{:else if qrError}
+						<p class="order-error" role="alert">{qrError}</p>
+					{:else}
+						<p role="status">Preparing your QR code…</p>
+					{/if}
+				</div>
 				<p class="order-reference">{savedOrderNumber}</p>
 				<div class="checkout-total"><span>Order total</span><strong>{formatPrice(savedOrderTotal ?? checkoutTotal)}</strong></div>
 				<button type="button" class="confirm-button" onclick={closeCheckout}>Done</button>
-				<a class="history-link" href="/history" data-sveltekit-reload>View in Purchase History <span aria-hidden="true">→</span></a>
+				<a class="history-link" href="/orders" data-sveltekit-reload>View in Purchase History <span aria-hidden="true">→</span></a>
 			{/if}
 		</div>
 	</div>

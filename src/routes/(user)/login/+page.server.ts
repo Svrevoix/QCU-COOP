@@ -130,7 +130,9 @@ export const actions: Actions = {
 					? '/staff/pos/register'
 					: url.searchParams.get('redirect') === '/shop'
 						? '/shop'
-						: '/'
+						: result.user.role === 'student'
+							? '/student'
+							: '/professor'
 		);
 	}
 };

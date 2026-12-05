@@ -6,7 +6,6 @@
 	import AppearanceSelector from '$lib/components/AppearanceSelector.svelte';
 	import { cartItemCount, cartPieceCount, setCartAccount } from '$lib/cart';
 	import { avatarImage } from '$lib/profile';
-	import { setPurchaseHistoryAccount } from '$lib/orders';
 	import { productCatalog, type Product, type ProductCategory } from '$lib/products';
 	import { appearance } from '$lib/stores/theme';
 	import favicon from '$lib/assets/favicon.svg';
@@ -48,9 +47,21 @@
 	let displayedId = $derived(page.data.user?.id ?? placeholderStudentId);
 	let isAuthenticated = $derived(!!page.data.user);
 	let isAdmin = $derived(page.data.user?.role === 'admin');
-	let isPublicLanding = $derived(page.url.pathname === '/' && !isAuthenticated);
+	let isLandingPage = $derived(
+		['/', '/guest', '/student', '/professor'].includes(page.url.pathname)
+	);
+	let isPublicLanding = $derived(
+		(page.url.pathname === '/' || page.url.pathname === '/guest') && !isAuthenticated
+	);
+	let homeHref = $derived(
+		page.data.user?.role === 'student'
+			? '/student'
+			: page.data.user?.role === 'teacher'
+				? '/professor'
+				: '/guest'
+	);
 	let isStorefront = $derived(
-		page.url.pathname === '/' ||
+		isLandingPage ||
 			page.url.pathname.startsWith('/shop') ||
 			page.url.pathname.startsWith('/products')
 	);
@@ -59,7 +70,6 @@
 		const profileId = page.data.user?.profileId ?? null;
 		avatarImage.setAccount(profileId);
 		setCartAccount(profileId);
-		setPurchaseHistoryAccount(profileId);
 	});
 
 	// Profile dropdown state + a reference to its wrapper so outside clicks can close it.
@@ -140,6 +150,8 @@
 		showLogoutConfirmation = true;
 	}
 
+	setContext('requestLogoutConfirmation', handleLogout);
+
 	function closeLogoutConfirmation() {
 		showLogoutConfirmation = false;
 	}
@@ -175,7 +187,14 @@
 	}
 
 	function isHomeOrShopPath(pathname: string | undefined) {
-		return pathname === '/' || pathname === '/shop' || pathname?.startsWith('/shop/') === true;
+		return (
+			pathname === '/' ||
+			pathname === '/guest' ||
+			pathname === '/student' ||
+			pathname === '/professor' ||
+			pathname === '/shop' ||
+			pathname?.startsWith('/shop/') === true
+		);
 	}
 
 	beforeNavigate(({ from, to }) => {
@@ -314,6 +333,7 @@
 <svelte:window onkeydown={(event) => {
 	if (event.key === 'Escape') {
 		if (showLogoutConfirmation) closeLogoutConfirmation();
+		if (showProfileMenu) closeProfileMenu();
 		showSearchSuggestions = false;
 		showMobileMenu = false;
 	}
@@ -321,16 +341,19 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
-	<link rel="preconnect" href="https://googleapis.com">
-	<link rel="preconnect" href="https://gstatic.com" crossorigin="anonymous">
-	<link href="https://googleapis.com/css2?family=Montserrat:ital,wght@0,100..900;1,100..900&display=swap" rel="stylesheet">
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+	<link
+		href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+		rel="stylesheet"
+	/>
 </svelte:head>
 
 <div class={isStorefront ? 'storefront-shell min-h-screen flex flex-col justify-between bg-[#EAF2FC] text-[#0C2340] transition-colors duration-300 dark:bg-[#0B1120] dark:text-slate-100' : ''}>
 {#if page.url.pathname === '/cart'}
 	<header class="cart-shell-header">
 		<div class="cart-header-inner">
-			<a href="/" class="cart-back-button" aria-label="Return to home">
+			<a href={homeHref} class="cart-back-button" aria-label="Return to home">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6" /></svg>
 			</a>
 			<div>
@@ -339,12 +362,12 @@
 			</div>
 		</div>
 	</header>
-{:else if !page.url.pathname.startsWith('/staff') && page.url.pathname !== '/login' && page.url.pathname !== '/orders' && page.url.pathname !== '/history'}
-<header class="site-header {page.url.pathname === '/' ? 'landing-header text-[#0C2340] dark:text-slate-100' : page.url.pathname.startsWith('/shop') ? 'shop-header text-[#0C2340] dark:text-slate-100' : page.url.pathname.startsWith('/products') ? 'catalog-header text-[#0C2340] dark:text-slate-100' : 'bg-[#090D16] text-white shadow-md'} relative z-50 font-sans" style="font-family: 'Montserrat', sans-serif;">
+{:else if !page.url.pathname.startsWith('/staff') && !isLandingPage && page.url.pathname !== '/login' && page.url.pathname !== '/orders' && page.url.pathname !== '/history'}
+<header class="site-header {page.url.pathname === '/' ? 'landing-header text-[#0C2340] dark:text-slate-100' : page.url.pathname.startsWith('/shop') ? 'shop-header text-[#0C2340] dark:text-slate-100' : page.url.pathname.startsWith('/products') ? 'catalog-header text-[#0C2340] dark:text-slate-100' : 'bg-[#090D16] text-white shadow-md'} relative z-50">
 	<div class="{isStorefront ? 'w-full max-w-7xl mx-auto px-6 sm:px-10' : 'max-w-6xl mx-auto px-4'} h-16 flex items-center justify-between gap-4">
 		
 		{#if isAuthenticated}
-			<a href="/" class="site-brand inline-flex items-center gap-2 text-xl font-black tracking-wider transition hover:text-blue-300">
+			<a href={homeHref} class="site-brand inline-flex items-center gap-2 text-xl font-black tracking-wider transition hover:text-blue-300">
 				<img class="h-9 w-9 rounded-lg object-contain dark:hidden" src="/images/logo/qcu_cooplogo-light-mode_bg.png" alt="" aria-hidden="true" />
 				<img class="hidden h-9 w-9 rounded-lg object-contain dark:block" src="/images/logo/qcu_cooplogo-dark-mode_bg.jpeg" alt="" aria-hidden="true" />
 				<span>QCU COOP STORE</span>
@@ -396,7 +419,7 @@
 						class:single={!isAuthenticated}
 						class:nav-active={activeNav === 'home' || activeNav === 'aisle'}
 					></span>
-					<a href="/" class="relative z-10 rounded-full px-4 py-2 text-center text-xs transition-colors {activeNav === 'home' ? 'text-blue-900' : 'text-blue-200 hover:text-white'}">
+					<a href={homeHref} class="relative z-10 rounded-full px-4 py-2 text-center text-xs transition-colors {activeNav === 'home' ? 'text-blue-900' : 'text-blue-200 hover:text-white'}">
 						Home
 					</a>
 					{#if isAuthenticated}
@@ -442,12 +465,12 @@
 						<div class="profile-dropdown" role="menu" transition:fly={{ y: -6, duration: 150 }}>
 							<a href="/account" role="menuitem" class="profile-dropdown-item" onclick={closeProfileMenu}>
 								<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path stroke-linecap="round" d="M5 20c1.2-3.6 4.2-5.5 7-5.5s5.8 1.9 7 5.5"/></svg>
-								<span>Account</span>
+								<span>Settings</span>
 							</a>
 
 							<button type="button" role="menuitem" class="profile-dropdown-item logout-item" onclick={handleLogout}>
 								<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path stroke-linecap="round" stroke-linejoin="round" d="M16 17l5-5-5-5"/><path stroke-linecap="round" d="M21 12H9"/></svg>
-								<span>Logout</span>
+								<span>Log out</span>
 							</button>
 						</div>
 					{/if}
@@ -468,7 +491,7 @@
 						{$cartPieceCount}
 					</span>
 				</a>
-				<a href="/history" data-sveltekit-reload class="flex h-10 w-10 items-center justify-center rounded-full border border-sky-200/70 bg-sky-100/80 text-[#0C2340] transition-colors hover:bg-sky-200/80 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700/80" aria-label="Purchase history" title="Purchase history">
+				<a href="/orders" data-sveltekit-reload class="flex h-10 w-10 items-center justify-center rounded-full border border-sky-200/70 bg-sky-100/80 text-[#0C2340] transition-colors hover:bg-sky-200/80 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700/80" aria-label="Purchase History" title="Purchase History">
 					<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" d="M6 3h12v18l-6-3-6 3V3Z"/><path stroke-linecap="round" d="M9 8h6M9 12h6"/></svg>
 				</a>
 			{/if}
@@ -525,11 +548,11 @@
 			</form>
 
 			{#if isAuthenticated}
-				<a href="/" class="mobile-menu-link" onclick={() => showMobileMenu = false}>Home</a>
+				<a href={homeHref} class="mobile-menu-link" onclick={() => showMobileMenu = false}>Home</a>
 				<a href="/shop" class="mobile-menu-link" onclick={() => showMobileMenu = false}>Shop</a>
 			{/if}
 			{#if isAuthenticated}
-				<a href="/history" data-sveltekit-reload class="mobile-menu-link" onclick={() => showMobileMenu = false}>Purchase history</a>
+				<a href="/orders" data-sveltekit-reload class="mobile-menu-link" onclick={() => showMobileMenu = false}>Purchase history</a>
 			{:else}
 				<a href="/login" class="mobile-menu-link" onclick={() => showMobileMenu = false}>Login</a>
 			{/if}
@@ -1036,15 +1059,14 @@
 </style>
 
 	<main
-		class="font-sans {isStorefront ? 'bg-transparent' : 'bg-zinc-50'}"
+		class="{isStorefront ? 'bg-transparent' : 'bg-zinc-50'}"
 		class:min-h-screen={!isStorefront && page.url.pathname !== '/cart'}
 		class:cart-layout-main={page.url.pathname === '/cart'}
 		class:dashboard-enter={page.data.user !== null && !isStorefront}
-		class:landing-viewport={page.url.pathname === '/'}
+		class:landing-viewport={isLandingPage}
 		class:shop-viewport={page.url.pathname.startsWith('/shop')}
 		class:flex-1={isStorefront}
 		in:fade={{ duration: 200 }}
-		style="font-family: 'Montserrat', sans-serif;"
 	>
 		{@render children()}
 	</main>
@@ -1062,7 +1084,7 @@
 			<p id="logout-confirmation-description" class="logout-confirmation-description mt-2 text-sm leading-6 text-zinc-500">You will need to sign in again to access your account.</p>
 			<div class="mt-7 grid grid-cols-2 gap-3">
 				<button type="button" onclick={closeLogoutConfirmation} class="logout-confirmation-cancel rounded-xl bg-zinc-200 px-4 py-3 text-sm font-bold text-zinc-700 transition hover:bg-zinc-300">Cancel</button>
-				<button type="button" onclick={confirmLogout} class="logout-confirmation-submit rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-red-700">Log out</button>
+				<button type="button" onclick={confirmLogout} class="logout-confirmation-submit rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-red-700">Confirm Log Out</button>
 			</div>
 		</div>
 	</div>

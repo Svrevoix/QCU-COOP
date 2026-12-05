@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { addToCart } from '$lib/cart';
 	import { handleImageError } from '$lib/imageFallback';
+	import { generateQrDataUrl } from '$lib/qr';
 	import type { Product } from '$lib/products';
 	import type { ProductCategory } from '$lib/products';
 	import { productThumbnailClasses } from '$lib/productPresentation';
@@ -100,6 +101,8 @@
 	let touchStartX = $state<number | null>(null);
 	let showBuyNowCheckout = $state(false);
 	let buyNowReference = $state('');
+	let buyNowQrCodeUrl = $state('');
+	let buyNowQrError = $state('');
 	let isAdding = $state(false);
 	let addToCartResetTimer: ReturnType<typeof setTimeout> | undefined;
 	const placeholderImage = 'images/attires/placeholder-shirt.png';
@@ -269,9 +272,29 @@
 	let buyNowPayload = $derived(
 		`QCU-COOP|${buyNowReference}|SKU:${selectedVariant?.sku ?? selectedProduct?.sku ?? ''}|TOTAL:${buyNowTotal.toFixed(2)}|ITEMS:${quantity}`
 	);
-	let buyNowQrCodeUrl = $derived(
-		`https://api.qrserver.com/v1/create-qr-code/?size=200x200&format=svg&data=${encodeURIComponent(buyNowPayload)}`
-	);
+	$effect(() => {
+		if (!showBuyNowCheckout) {
+			buyNowQrCodeUrl = '';
+			buyNowQrError = '';
+			return;
+		}
+
+		let active = true;
+		buyNowQrCodeUrl = '';
+		buyNowQrError = '';
+		void generateQrDataUrl(buyNowPayload, 200)
+			.then((url) => {
+				if (active) buyNowQrCodeUrl = url;
+			})
+			.catch((cause: unknown) => {
+				console.error('Could not generate the buy-now QR code locally.', cause);
+				if (active) buyNowQrError = 'The QR code could not be generated. Please try again.';
+			});
+
+		return () => {
+			active = false;
+		};
+	});
 
 	function addSelectedProductToCart() {
 		if (!selectedProduct || selectedProductPrice === undefined || isAdding || stockRemaining <= 0) return;
@@ -424,7 +447,7 @@
 						</span>
 					{/if}
 				</div>
-				<div class="catalog-product-image relative mb-4 flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl border border-sky-200/60 bg-sky-100/80 p-2 dark:border-white/10 dark:bg-slate-800/85">
+				<div class="catalog-product-image relative mb-4 flex h-[180px] w-full items-center justify-center overflow-hidden rounded-xl border border-sky-200/60 bg-sky-100/80 p-4 dark:border-white/10 dark:bg-slate-800/85">
 					{#if product.image}
 						<img src={product.image} alt={product.name} onerror={(event) => handleImageError(event, product.name)} class={productThumbnailClasses(product.name)} />
 					{:else}
@@ -620,7 +643,13 @@
 				<div><strong>{selectedProduct.name}</strong><span>{selectedChoice} · {quantity} pc{quantity === 1 ? '' : 's'}</span></div>
 				<b>₱{buyNowTotal.toFixed(2)}</b>
 			</div>
-			<img class="buy-now-qr" src={buyNowQrCodeUrl} alt={`QR code for order ${buyNowReference}`} />
+			{#if buyNowQrCodeUrl}
+				<img class="buy-now-qr" src={buyNowQrCodeUrl} alt={`QR code for order ${buyNowReference}`} />
+			{:else if buyNowQrError}
+				<p class="buy-now-note" role="alert">{buyNowQrError}</p>
+			{:else}
+				<p class="buy-now-note" role="status">Preparing your QR code…</p>
+			{/if}
 			<p class="buy-now-reference">{buyNowReference}</p>
 			<p class="buy-now-note">
 				Present this code to the QCU COOP cashier to complete your purchase.

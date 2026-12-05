@@ -316,7 +316,7 @@
 									tabindex={index >= featuredProducts.length ? -1 : undefined}
 								>
 									<div
-										class="featured-image aspect-square w-full"
+										class="featured-image w-full"
 										class:missing-image={!product.image}
 									>
 										{#if product.image}
@@ -696,20 +696,21 @@
 	.shop-product-image {
 		position: relative;
 		display: grid;
+		grid-template-rows: minmax(0, 1fr);
 		place-items: center;
 		overflow: hidden;
 		background: var(--shop-surface);
 	}
 	.featured-image {
 		width: 100%;
-		height: auto;
+		height: 180px;
 		flex: 0 0 auto;
-		aspect-ratio: 1 / 1;
+		aspect-ratio: auto;
 		box-sizing: border-box;
 		border: 1px solid #dbeafe;
 		border-radius: 0.75rem;
 		background: rgba(224, 242, 254, 0.8);
-		padding: 0.5rem;
+		padding: 1rem;
 	}
 	.featured-main {
 		display: flex;
@@ -910,15 +911,15 @@
 	}
 	.shop-product-image {
 		width: 100%;
-		height: auto;
+		height: 180px;
 		flex: 0 0 auto;
-		aspect-ratio: 1 / 1;
+		aspect-ratio: auto;
 		box-sizing: border-box;
 		overflow: hidden;
 		border: 1px solid rgba(186, 230, 253, 0.45);
 		border-radius: 0.75rem;
 		background: rgba(224, 242, 254, 0.8);
-		padding: 0.5rem;
+		padding: 1rem;
 	}
 	.shop-product-image img {
 		display: block;

@@ -1,5 +1,5 @@
 const productThumbnailBaseClasses =
-	'w-full h-full max-h-[92%] max-w-[92%] object-contain mx-auto my-auto drop-shadow-sm transition-transform duration-300 group-hover:scale-105';
+	'w-full h-full object-contain object-center mx-auto my-auto drop-shadow-sm transition-transform duration-300 group-hover:scale-105';
 const productOrientationClasses: Record<string, string> = {
 	'Ballpen (Black)': '-rotate-[5deg]',
 	'Ballpen (Blue)': '-rotate-[5deg]',

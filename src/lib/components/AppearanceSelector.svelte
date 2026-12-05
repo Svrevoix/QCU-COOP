@@ -30,13 +30,13 @@
 	<button
 		type="button"
 		class="appearance-trigger"
+		aria-label="Choose appearance"
 		aria-haspopup="listbox"
 		aria-expanded={isOpen}
 		onkeydown={handleWindowKeydown}
 		onclick={() => (isOpen = !isOpen)}
 	>
 		<span class="appearance-swatch" style={`background-image: ${activeAppearance.gradient}`} aria-hidden="true"></span>
-		<span class="appearance-current">{activeAppearance.label}</span>
 		<svg class:open={isOpen} class="appearance-chevron" viewBox="0 0 20 20" fill="none" aria-hidden="true">
 			<path d="m5 7.5 5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
 		</svg>
@@ -86,11 +86,12 @@
 		min-width: 0;
 		height: 2.5rem;
 		align-items: center;
-		gap: 0.55rem;
+		justify-content: center;
+		gap: 0.4rem;
 		border: 1px solid var(--card-border);
 		border-radius: 9999px;
 		background: var(--card-surface);
-		padding: 0 0.75rem;
+		padding: 0 0.65rem;
 		color: var(--text-primary);
 		font: inherit;
 		font-size: 0.68rem;
@@ -113,13 +114,6 @@
 		flex: 0 0 auto;
 		border: 1px solid var(--card-border);
 		border-radius: 50%;
-	}
-
-	.appearance-current {
-		overflow: hidden;
-		max-width: 8.6rem;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 
 	.appearance-chevron {
@@ -189,13 +183,7 @@
 	@media (max-width: 640px) {
 		.appearance-trigger {
 			height: 2.25rem;
-			gap: 0.35rem;
-			padding: 0 0.5rem;
-			font-size: 0.6rem;
-		}
-
-		.appearance-current {
-			max-width: 6.1rem;
+			padding: 0 0.55rem;
 		}
 	}
 </style>

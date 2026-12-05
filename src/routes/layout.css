@@ -1,6 +1,35 @@
 @import 'tailwindcss';
 @custom-variant dark (&:where(.dark, .dark *));
 
+html,
+body,
+* {
+	scrollbar-width: none !important;
+	-ms-overflow-style: none !important;
+}
+
+*::-webkit-scrollbar {
+	display: none !important;
+}
+
+html,
+body {
+	font-family: 'Plus Jakarta Sans', sans-serif !important;
+}
+
+html *,
+html *::before,
+html *::after {
+	font-family: inherit !important;
+}
+
+button,
+input,
+select,
+textarea {
+	font-family: inherit;
+}
+
 html[data-theme='light'] .site-header.shop-header {
 	background: rgba(234, 242, 252, 0.78) !important;
 	color: #0c2340 !important;
@@ -189,7 +218,7 @@ html[data-appearance] :is(.history-toolbar, .reorder-bar) {
 	backdrop-filter: blur(16px);
 }
 
-html[data-appearance] .site-header :is(.site-brand, .profile-avatar-button, .cart-icon-button, a[aria-label='Purchase history']) {
+html[data-appearance] .site-header :is(.site-brand, .profile-avatar-button, .cart-icon-button, a[aria-label='Purchase History']) {
 	color: var(--text-primary) !important;
 }
 

@@ -2,6 +2,7 @@
 	import { addToCart } from '$lib/cart';
 	import { handleImageError } from '$lib/imageFallback';
 	import type { OrderStatus } from '$lib/orders';
+	import { generateQrDataUrl } from '$lib/qr';
 
 	type OrderFilter = 'All orders' | OrderStatus;
 	type HistoryOrder = {
@@ -35,15 +36,37 @@
 	let reorderQuantities = $state<Record<string, number>>({});
 	let reorderNotice = $state('');
 	let qrOrder = $state<HistoryOrder | null>(null);
+	let qrCodeUrl = $state('');
+	let qrError = $state('');
 
 	const orders = $derived(data.orders as HistoryOrder[]);
 	const filteredOrders = $derived(orders.filter((order) => activeFilter === 'All orders' || order.status === activeFilter));
 	const qrPayload = $derived(qrOrder
 		? `QCU-COOP|${qrOrder.qrReference}|TOTAL:${qrOrder.total.toFixed(2)}|ITEMS:${qrOrder.items.reduce((sum, item) => sum + item.quantity, 0)}`
 		: '');
-	const qrCodeUrl = $derived(qrPayload
-		? `https://api.qrserver.com/v1/create-qr-code/?size=240x240&format=svg&data=${encodeURIComponent(qrPayload)}`
-		: '');
+	$effect(() => {
+		if (!qrPayload) {
+			qrCodeUrl = '';
+			qrError = '';
+			return;
+		}
+
+		let active = true;
+		qrCodeUrl = '';
+		qrError = '';
+		void generateQrDataUrl(qrPayload, 240)
+			.then((url) => {
+				if (active) qrCodeUrl = url;
+			})
+			.catch((cause: unknown) => {
+				console.error('Could not generate the purchase-history QR code locally.', cause);
+				if (active) qrError = 'The pickup QR code could not be generated. Please try again.';
+			});
+
+		return () => {
+			active = false;
+		};
+	});
 	const selectedLines = $derived(
 		orders.flatMap((order) => order.items
 			.filter((item) => selectedLineKeys.includes(lineKey(order.id, item.productId, item.sku)))
@@ -200,7 +223,7 @@
 				{/each}
 			</div>
 		{:else if data.historyError}
-			<section class="empty-history" role="alert"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" /></svg></span><h2>History is temporarily unavailable</h2><p>{data.historyError}</p><a href="/history" data-sveltekit-reload>Try again</a></section>
+			<section class="empty-history" role="alert"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" /></svg></span><h2>History is temporarily unavailable</h2><p>{data.historyError}</p>			<a href="/orders" data-sveltekit-reload>Try again</a></section>
 		{:else}
 			<section class="empty-history"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" /></svg></span><h2>No {activeFilter === 'All orders' ? 'orders yet' : activeFilter.toLowerCase() + ' orders'}</h2><p>Your order history will appear here.</p><a href="/shop">Browse the shop</a></section>
 		{/if}
@@ -226,7 +249,13 @@
 			<p class="qr-eyebrow">Pickup QR</p>
 			<h2 id="pickup-qr-title">{qrOrder.id}</h2>
 			<p class="qr-instructions">Show this code to the cashier to find your pending order.</p>
-			<img class="history-qr-code" src={qrCodeUrl} alt={`Pickup QR code for order ${qrOrder.id}`} />
+			{#if qrCodeUrl}
+				<img class="history-qr-code" src={qrCodeUrl} alt={`Pickup QR code for order ${qrOrder.id}`} />
+			{:else if qrError}
+				<p class="qr-instructions" role="alert">{qrError}</p>
+			{:else}
+				<p class="qr-instructions" role="status">Preparing your pickup QR code…</p>
+			{/if}
 			<div class="qr-total"><span>Order total</span><strong>{formatPrice(qrOrder.total)}</strong></div>
 		</div>
 	</div>
