@@ -17,11 +17,10 @@ function customerStatus(status: string): 'Pending confirmation' | 'Delivered' | 
 	return 'Pending confirmation';
 }
 
-export const load: PageServerLoad = async ({ locals }) => {
-	if (!locals.user || !['student', 'teacher'].includes(locals.user.role)) throw error(403, 'Customer account required.');
+async function loadPurchaseHistory(profileId: string) {
 	try {
 		const orders = await rows<{ id: string; order_reference: string | null; order_number: string | null; customer_id: string; total_amount: number | string; status: string | null; created_at: string }>('qr_orders', {
-			select: 'id,order_reference,order_number,customer_id,total_amount,status,created_at', customer_id: `eq.${locals.user.profileId}`, order: 'created_at.desc', limit: '200'
+			select: 'id,order_reference,order_number,customer_id,total_amount,status,created_at', customer_id: `eq.${profileId}`, order: 'created_at.desc', limit: '200'
 		});
 		type OrderItem = { qr_order_id: string; product_id: number; quantity: number; price: number | string };
 		let orderItems: OrderItem[] = [];
@@ -56,4 +55,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 			historyError: 'Purchase history is temporarily unavailable. Check your connection and try again.'
 		};
 	}
+}
+
+export const load: PageServerLoad = ({ locals }) => {
+	if (!locals.user || !['student', 'teacher'].includes(locals.user.role)) throw error(403, 'Customer account required.');
+	return { history: loadPurchaseHistory(locals.user.profileId) };
 };

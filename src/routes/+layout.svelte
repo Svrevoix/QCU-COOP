@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, setContext } from 'svelte';
 	import { fade, fly } from 'svelte/transition';
-	import { afterNavigate, beforeNavigate, goto, onNavigate } from '$app/navigation';
+	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import './layout.css';
 	import AppearanceSelector from '$lib/components/AppearanceSelector.svelte';
 	import { cartItemCount, cartPieceCount, setCartAccount } from '$lib/cart';
@@ -77,32 +77,6 @@
 	let profileMenuContainer = $state<HTMLDivElement>();
 
 	let showLogoutConfirmation = $state(false);
-	let showLoadingSkeleton = $state(!page.url.pathname.startsWith('/staff'));
-	let loadingPathname = $state<string>(page.url.pathname);
-	let loadingStartedAt = 0;
-	let loadingTimer: ReturnType<typeof setTimeout> | undefined;
-	let skipStorefrontLoading = false;
-	let loadingKind = $derived.by(() => {
-		const pathname = loadingPathname;
-		if (pathname === '/login') return 'login';
-		if (pathname === '/staff/pos/account' || pathname === '/account') return 'account';
-		if (pathname.startsWith('/staff/pos')) return 'cashier-pos';
-		if (pathname.startsWith('/staff/admin/inventory/profiles/') || pathname.startsWith('/staff/admin/inventory/purchases/') || pathname.startsWith('/staff/admin/inventory/adjustments/')) return 'inventory-form';
-		if (pathname.startsWith('/staff/admin/inventory')) return 'inventory';
-		if (pathname.startsWith('/staff/admin/reports')) return 'reports';
-		if (pathname === '/staff/admin/accounts') return 'admin-accounts';
-		if (pathname === '/staff/admin/teachers') return 'teacher-membership';
-		if (pathname === '/staff/admin/utilities') return 'admin-utilities';
-		if (pathname === '/staff/admin/settings') return 'admin-settings';
-		if (pathname === '/staff/admin' || pathname.startsWith('/staff/admin/dashboard')) return 'admin-dashboard';
-		if (pathname === '/cart') return 'cart';
-		if (pathname === '/orders' || pathname === '/history') return 'orders';
-		if (pathname.startsWith('/products')) return 'products';
-		if (pathname.startsWith('/shop')) return 'shop';
-		if (pathname.startsWith('/about')) return 'about';
-		return 'home';
-	});
-	let isStaffWorkspace = $derived(loadingPathname.startsWith('/staff') && loadingKind !== 'login');
 
 	let activeNav = $derived(
 		page.url.pathname === '/' ? 'home' : page.url.pathname.startsWith('/shop') ? 'aisle' : page.url.pathname.startsWith('/products') ? 'product' : 'product'
@@ -156,15 +130,6 @@
 		showLogoutConfirmation = false;
 	}
 
-	function finishPageLoading() {
-		const remaining = Math.max(0, 400 - (Date.now() - loadingStartedAt));
-		clearTimeout(loadingTimer);
-		loadingTimer = setTimeout(() => {
-			showLoadingSkeleton = false;
-			loadingStartedAt = 0;
-		}, remaining);
-	}
-
 	async function confirmLogout() {
 		searchQuery = '';
 		showLogoutConfirmation = false;
@@ -186,31 +151,6 @@
 		}
 	}
 
-	function isHomeOrShopPath(pathname: string | undefined) {
-		return (
-			pathname === '/' ||
-			pathname === '/guest' ||
-			pathname === '/student' ||
-			pathname === '/professor' ||
-			pathname === '/shop' ||
-			pathname?.startsWith('/shop/') === true
-		);
-	}
-
-	beforeNavigate(({ from, to }) => {
-		clearTimeout(loadingTimer);
-		skipStorefrontLoading =
-			isHomeOrShopPath(from?.url.pathname) && isHomeOrShopPath(to?.url.pathname);
-		loadingStartedAt = Date.now();
-		loadingPathname = to?.url.pathname ?? page.url.pathname;
-		if (skipStorefrontLoading || loadingPathname.startsWith('/staff')) {
-			showLoadingSkeleton = false;
-			loadingStartedAt = 0;
-			return;
-		}
-		showLoadingSkeleton = true;
-	});
-
 	onNavigate((navigation) => {
 		const from = navigation.from?.url.pathname;
 		const to = navigation.to?.url.pathname;
@@ -228,15 +168,6 @@
 
 	afterNavigate(() => {
 		showMobileMenu = false;
-		loadingPathname = page.url.pathname;
-		if (skipStorefrontLoading || page.url.pathname.startsWith('/staff')) {
-			skipStorefrontLoading = false;
-			loadingStartedAt = 0;
-			showLoadingSkeleton = false;
-			return;
-		}
-		if (!loadingStartedAt) loadingStartedAt = Date.now();
-		finishPageLoading();
 	});
 
 	$effect(() => {
@@ -264,12 +195,9 @@
 	onMount(() => {
 		appearance.initialize();
 		cashierSidebarState.collapsed = true;
-		loadingStartedAt = Date.now();
-		finishPageLoading();
 
 		window.addEventListener('click', handleWindowClick);
 		return () => {
-			clearTimeout(loadingTimer);
 			window.removeEventListener('click', handleWindowClick);
 		};
 	});
@@ -773,7 +701,6 @@
 	@media (max-width: 767px) {
 		:global(.site-header a[aria-label='Purchase history']) { display: none; }
 	}
-	.page-loading-overlay { position: fixed; z-index: 200; inset: 0; overflow: auto; background: #f3f6fa; color: #172b4d; }
 	:global(::view-transition-group(cashier-nav-active)) {
 		animation-duration: 260ms;
 		animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
@@ -782,274 +709,6 @@
 	:global(::view-transition-new(root)) {
 		animation: none;
 	}
-	.page-loading-overlay.staff-loading { left: 0; }
-	:global(body:has(.admin-shell) .page-loading-overlay.staff-loading) { left: calc(17rem * 1.1); }
-	:global(body:has(.admin-shell.collapsed) .page-loading-overlay.staff-loading) { left: calc(5rem * 1.1); }
-	:global(body:has(.cashier-shell) .page-loading-overlay.staff-loading) { left: 17rem; }
-	:global(body:has(.cashier-shell.collapsed) .page-loading-overlay.staff-loading) { left: 5rem; }
-	:global(body:has(.register-shell) .page-loading-overlay.staff-loading) { left: 17rem; }
-	:global(body:has(.register-shell.collapsed) .page-loading-overlay.staff-loading) { left: 5rem; }
-	.loading-stage { display: grid; min-height: 100vh; grid-template-columns: minmax(0, 1fr); }
-	.loading-mark { width: 2.25rem; height: 2.25rem; flex: 0 0 auto; border-radius: .6rem; }
-	.loading-content { min-width: 0; }
-	.loading-topbar { display: flex; height: 4rem; align-items: center; justify-content: space-between; border-bottom: 1px solid #e4eaf2; background: white; padding: 0 clamp(1rem, 4vw, 3rem); }
-	.loading-topbar-brand { width: 10rem; height: 1.25rem; }
-	.loading-topbar-actions { display: flex; gap: .75rem; }
-	.loading-topbar-actions i { width: 2.25rem; height: 2.25rem; border-radius: 50%; }
-	.loading-body { width: min(100%, 100rem); margin: 0 auto; padding: 2.25rem clamp(1rem, 3vw, 3rem) 3rem; }
-	.loading-body.loading-narrow { max-width: 38rem; }
-	.loading-body.user-account { max-width: 26rem; }
-	.loading-heading { display: grid; gap: .7rem; margin-bottom: 1.5rem; }
-	.loading-block { display: block; height: .7rem; border-radius: .3rem; }
-	.loading-block.short { width: 7rem; height: .55rem; }
-	.loading-block.title { width: min(18rem, 65%); height: 1.8rem; }
-	.loading-block.subtitle { width: min(25rem, 80%); height: .65rem; }
-	.loading-panel, .loading-stat, .loading-card { border: 1px solid #e4eaf2; border-radius: .65rem; background: white; }
-	.loading-panel { padding: 1.25rem; }
-	.loading-panel-heading { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 1.1rem; }
-	.loading-panel-heading i:first-child { width: 9rem; height: .85rem; }
-	.loading-panel-heading i:last-child { width: 5rem; height: .75rem; }
-	.loading-stats, .loading-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .85rem; margin-bottom: 1.1rem; }
-	.loading-stat { display: grid; min-height: 6rem; gap: .75rem; align-content: center; padding: 1rem; }
-	.loading-stat i, .loading-table-row i, .loading-card-copy i, .loading-image, .loading-filter i, .loading-profile-avatar, .loading-chart i { display: block; border-radius: .3rem; }
-	.loading-stat i { width: 55%; height: .65rem; }.loading-stat i:last-child { width: 35%; height: 1.1rem; }
-	.loading-table-row { display: grid; grid-template-columns: 1.2fr 1fr 1fr .7fr; gap: 1rem; border-top: 1px solid #edf1f5; padding: 1rem 0; }
-	.loading-table-row i { height: .65rem; }
-	.loading-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-	.loading-card { min-width: 0; overflow: hidden; }
-	.loading-image { height: 9rem; border-radius: 0; }
-	.loading-card-copy { display: grid; gap: .65rem; padding: 1rem; }
-	.loading-card-copy i { width: 72%; height: .65rem; }.loading-card-copy i:first-child { width: 88%; height: .85rem; }.loading-card-copy i:last-child { width: 45%; }
-	.loading-featured { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(17rem, .8fr); gap: 2rem; align-items: center; min-height: 27rem; border-radius: 0 0 1.25rem 1.25rem; background: #123a72; padding: clamp(1.5rem, 5vw, 4rem); }
-	.loading-featured-copy { display: grid; gap: 1rem; }.loading-featured-copy i { width: 85%; height: .85rem; border-radius: .4rem; background: #4a6792; }.loading-featured-copy i:first-child { width: 48%; height: .55rem; }.loading-featured-copy i:nth-child(2) { width: 95%; height: 2.25rem; }.loading-featured-copy i:nth-child(3) { width: 74%; height: 1.1rem; }
-	.loading-featured-art { display: grid; min-height: 19rem; place-items: center; border-radius: 1rem; background: #e5edf8; }.loading-featured-art i { width: 55%; height: 65%; border-radius: .8rem; background: #d0dceb; }
-	.loading-section { width: min(100%, 72rem); margin: 2rem auto; padding: 0 1.25rem; }.loading-section-title { width: 12rem; height: 1.1rem; margin-bottom: 1rem; border-radius: .3rem; }
-	.loading-product-card .loading-image { height: 9rem; }.loading-product-card .loading-card-copy { min-height: 8rem; }
-	.loading-body.loading-shop-body { width: min(100%, 64rem); padding: 1.5rem 1.5rem 5rem; }
-	.loading-shop-page { width: 100%; margin: 0 auto; }
-	.loading-shop-heading { display: grid; gap: .7rem; margin-bottom: 1.5rem; }
-	.loading-shop-heading .short { width: 7rem; height: .55rem; }
-	.loading-shop-heading .title { width: min(18rem, 65%); height: 1.8rem; }
-	.loading-shop-heading .subtitle { width: min(25rem, 80%); height: .65rem; }
-	.loading-shop-section { margin-top: 2.5rem; }
-	.loading-shop-section-heading { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
-	.loading-shop-eyebrow { width: 7rem; height: .55rem; margin-bottom: .35rem; }
-	.loading-shop-title { width: 12rem; height: 1.1rem; }
-	.loading-shop-count { width: 3rem; height: .65rem; }
-	.loading-shop-description { width: 15rem; height: .6rem; margin-top: .4rem; }
-	.loading-shop-featured-mask { overflow: hidden; padding: .65rem 0 1.1rem; mask-image: linear-gradient(to right, transparent, #000 3.5%, #000 96.5%, transparent); -webkit-mask-image: linear-gradient(to right, transparent, #000 3.5%, #000 96.5%, transparent); }
-	.loading-shop-featured-track { display: flex; gap: 1rem; overflow: hidden; padding: .9rem 1.5rem 1.3rem; }
-	.loading-shop-featured-card { display: flex; flex: 0 0 86%; flex-direction: column; min-width: 0; border-radius: 1.15rem; }
-	.loading-shop-featured-topline { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 1rem 1rem 0; }
-	.loading-shop-featured-badge, .loading-shop-featured-category, .loading-shop-featured-image, .loading-shop-featured-copy i, .loading-shop-count, .loading-shop-category-icon, .loading-shop-category-label, .loading-shop-product-action { display: block; border-radius: .3rem; }
-	.loading-shop-featured-badge { width: 5.5rem; height: 1rem; border-radius: 999px; }
-	.loading-shop-featured-category { width: 4rem; height: .6rem; }
-	.loading-shop-featured-image { height: 11rem; margin: .8rem 1rem 0; border: 1px solid #e4eaf2; border-radius: .75rem; }
-	.loading-shop-featured-copy { display: grid; gap: .45rem; padding: .85rem 1rem 1rem; }
-	.loading-shop-featured-copy i:first-child { width: 75%; height: .85rem; }
-	.loading-shop-featured-copy i:nth-child(2) { width: 95%; height: .65rem; }
-	.loading-shop-featured-copy i:last-child { width: 42%; height: 1rem; margin-top: .2rem; }
-	.loading-shop-controls { display: flex; justify-content: center; gap: .5rem; margin-top: .25rem; }
-	.loading-shop-controls i { width: 2.4rem; height: 2.4rem; border: 1px solid #e2e8f0; border-radius: .75rem; }
-	.loading-shop-category-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; }
-	.loading-shop-category { display: grid; justify-items: center; gap: .5rem; min-width: 0; }
-	.loading-shop-category-icon { width: 3.65rem; height: 3.65rem; border: 1px solid #e2e8f0; border-radius: 1.05rem; }
-	.loading-shop-category-label { width: min(100%, 5rem); height: .55rem; }
-	.loading-shop-discover-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
-	.loading-shop-discover-card { border-radius: 1rem; }
-	.loading-shop-discover-card .loading-image { height: 8.5rem; }
-	.loading-shop-discover-card .loading-card-copy { min-height: 8rem; padding: .85rem; }
-	.loading-shop-discover-card .loading-card-copy i:first-child { width: 55%; }
-	.loading-shop-product-action { height: 2rem; margin-top: .2rem; border-radius: 999px; }
-	.loading-shop-discover-card .loading-card-copy .loading-shop-product-action { width: 100%; }
-	.loading-account { width: min(100%, 38rem); margin: 0 auto; }.loading-account-center { display: grid; justify-items: center; gap: .65rem; padding: 2rem 0; }.loading-profile-avatar { width: 6rem; height: 6rem; border-radius: 50%; }.loading-settings-row { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #edf1f5; padding-top: 1rem; }.loading-settings-row i:first-child { width: 7rem; height: .75rem; }.loading-settings-row i:last-child { width: 2.5rem; height: 1.3rem; border-radius: 1rem; }
-	.loading-orders { width: min(100%, 65rem); margin: 0 auto; }.loading-order-filters { display: flex; gap: .5rem; margin-bottom: 1.5rem; }.loading-order-filters i { width: 7rem; height: 2.6rem; border-radius: 2rem; }.loading-order-filters i:nth-child(3) { width: 9rem; }.loading-order-panel { margin-bottom: 1rem; }.loading-order-title { width: 5rem; height: 1rem; margin-bottom: .5rem; }.loading-order-item { display: grid; grid-template-columns: 1.15rem 4.25rem minmax(0, 1fr) 7rem 5rem; align-items: center; gap: .9rem; border-top: 1px solid #edf1f5; padding: .85rem 0; }.loading-order-checkbox { width: 1rem; height: 1rem; border-radius: .25rem; }.loading-order-thumbnail { width: 4.25rem; height: 4.25rem; border-radius: .6rem; }.loading-order-copy { display: grid; gap: .45rem; }.loading-order-copy i:first-child { width: 70%; height: .8rem; }.loading-order-copy i:last-child { width: 35%; height: .6rem; }.loading-order-quantity { width: 6.5rem; height: 2.3rem; border-radius: .5rem; }.loading-order-price { width: 4.5rem; height: .8rem; }
-	.loading-cart { display: grid; grid-template-columns: minmax(0, 1fr) 16rem; gap: 1.5rem; }.loading-cart-item { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; align-items: center; gap: 1rem; border-bottom: 1px solid #edf1f5; padding: 1rem 0; }.loading-cart-image { width: 5rem; height: 5rem; border-radius: .6rem; }.loading-cart-copy { display: grid; gap: .6rem; }.loading-cart-copy i { width: 65%; height: .65rem; }.loading-cart-copy i:first-child { width: 82%; height: .85rem; }.loading-cart-price { width: 4rem; height: .85rem; }.loading-cart-summary { display: grid; align-content: start; gap: 1rem; }.loading-cart-summary i { height: .75rem; }.loading-cart-summary i:last-child { height: 2.5rem; margin-top: .5rem; border-radius: .5rem; }
-	.loading-dashboard-charts { display: grid; grid-template-columns: 1.5fr 1fr; gap: .85rem; margin-bottom: 1.1rem; }.loading-chart { display: flex; height: 10rem; align-items: flex-end; justify-content: space-around; gap: .5rem; padding-top: 1rem; }.loading-chart i { width: 7%; min-height: 20%; }.loading-chart i:nth-child(3n) { height: 78%; }.loading-chart i:nth-child(3n + 1) { height: 48%; }.loading-chart i:nth-child(3n + 2) { height: 62%; }.loading-report-filters { display: grid; grid-template-columns: 1fr 1fr 1.4fr auto; gap: .7rem; margin-top: 1.2rem; }.loading-filter { display: grid; gap: .45rem; }.loading-filter i:first-child { width: 45%; height: .55rem; }.loading-filter i:last-child { width: 100%; height: 2.4rem; }
-	.loading-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }.loading-form-field { display: grid; gap: .45rem; }.loading-form-field i:first-child { width: 45%; height: .6rem; }.loading-form-field i:last-child { height: 2.6rem; }
-	.loading-login { width: min(100% - 2rem, 27rem); margin: 10vh auto; }.loading-login .loading-profile-avatar { margin: 0 auto 1.5rem; }
-	.loading-about-grid { display: grid; grid-template-columns: 1.2fr .8fr; gap: 1.25rem; }.loading-about-copy { display: grid; gap: .75rem; }.loading-about-copy i { height: .7rem; }.loading-about-copy i:nth-child(3n) { width: 82%; }
-	.skeleton-block, .loading-block, .loading-stat i, .loading-table-row i, .loading-card-copy i, .loading-image, .loading-featured-art i, .loading-account-center i, .loading-cart-item i, .loading-cart-summary i, .loading-chart i, .loading-filter i, .loading-form-field i, .loading-panel-heading i, .loading-topbar-actions i { background: linear-gradient(100deg, #e7edf4 20%, #f5f7fa 38%, #e7edf4 56%); background-size: 250% 100%; animation: loading-sheen 1.35s ease-in-out infinite; }
-	.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
-	@keyframes loading-sheen { to { background-position-x: -250%; } }
-	:global(html[data-theme='dark'] .page-loading-overlay) { background: #101d35; }
-	:global(html[data-theme='dark'] .loading-topbar), :global(html[data-theme='dark'] .loading-stat), :global(html[data-theme='dark'] .loading-panel), :global(html[data-theme='dark'] .loading-card), :global(html[data-theme='dark'] .loading-utility-topbar), :global(html[data-theme='dark'] .loading-utility-stat) { border-color: #334866; background-color: #172640; }
-	:global(html[data-theme='dark'] .skeleton-block), :global(html[data-theme='dark'] .loading-block), :global(html[data-theme='dark'] .loading-stat i), :global(html[data-theme='dark'] .loading-table-row i), :global(html[data-theme='dark'] .loading-card-copy i), :global(html[data-theme='dark'] .loading-image), :global(html[data-theme='dark'] .loading-cart-item i), :global(html[data-theme='dark'] .loading-cart-summary i), :global(html[data-theme='dark'] .loading-chart i), :global(html[data-theme='dark'] .loading-filter i), :global(html[data-theme='dark'] .loading-form-field i), :global(html[data-theme='dark'] .loading-panel-heading i), :global(html[data-theme='dark'] .loading-topbar-actions i) { background-image: linear-gradient(100deg, #263b59 20%, #334866 38%, #263b59 56%); }
-	@media (max-width: 900px) { .loading-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }.loading-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }.loading-cart { grid-template-columns: minmax(0, 1fr) 13rem; }.loading-dashboard-charts { grid-template-columns: 1fr; } }
-	@media (max-width: 760px) {
-		:global(body:has(.admin-shell) .page-loading-overlay.staff-loading),
-		:global(body:has(.admin-shell.collapsed) .page-loading-overlay.staff-loading),
-		:global(body:has(.cashier-shell) .page-loading-overlay.staff-loading),
-		:global(body:has(.register-shell) .page-loading-overlay.staff-loading),
-		:global(body:has(.register-shell.collapsed) .page-loading-overlay.staff-loading) { left: 0; }
-		:global(body:has(.admin-shell) .page-loading-overlay.staff-loading) { top: 3.5rem; }
-		.loading-featured { grid-template-columns: 1fr; gap: 1.25rem; min-height: 0; }
-		.loading-featured-art { min-height: 12rem; }
-		.loading-report-filters { grid-template-columns: 1fr 1fr; }
-		.loading-about-grid { grid-template-columns: 1fr; }
-	}
-	@media (max-width: 560px) { .loading-cards { gap: .6rem; }.loading-product-card .loading-image { height: 7rem; }.loading-card-copy { padding: .75rem; }.loading-cart { grid-template-columns: 1fr; }.loading-cart-summary { position: sticky; bottom: 0; grid-template-columns: 1fr auto; align-items: center; border: 1px solid #e4eaf2; border-radius: .65rem; background: white; padding: .85rem; }.loading-cart-summary i:last-child { width: 7rem; margin: 0; }.loading-form-grid { grid-template-columns: 1fr; }.loading-table-row { grid-template-columns: 1fr 1fr; gap: .75rem; padding: .8rem 0; }.loading-table-row i:nth-child(n + 3) { display: none; } }
-	.loading-products-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-	.loading-cart { display: block; padding-bottom: 7rem; }
-	.loading-cart-summary { position: fixed; z-index: 2; right: 0; bottom: 0; left: 0; display: flex; min-height: 6.5rem; align-items: center; justify-content: space-between; gap: 1rem; border-right: 0; border-bottom: 0; border-left: 0; border-radius: 0; background: rgba(255,255,255,.96); padding: 0 clamp(1rem, 4vw, 3rem); }
-	.loading-cart-summary i { width: 9rem; height: .75rem; }.loading-cart-summary i:last-child { width: 11.5rem; height: 3rem; margin: 0; border-radius: .6rem; }
-	@media (max-width: 1023px) { .loading-products-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-	@media (max-width: 639px) { .loading-products-grid { grid-template-columns: 1fr; } }
-	@media (max-width: 560px) { .loading-cart-summary { min-height: 5.75rem; }.loading-cart-summary i:first-child { width: 7rem; }.loading-cart-summary i:last-child { width: 7rem; height: 2.75rem; } }
-	@media (prefers-reduced-motion: reduce) { .skeleton-block, .loading-block, .loading-stat i, .loading-table-row i, .loading-card-copy i, .loading-image, .loading-cart-item i, .loading-cart-summary i, .loading-chart i, .loading-filter i, .loading-form-field i, .loading-panel-heading i, .loading-topbar-actions i { animation: none; } }
-
-	@media (min-width: 600px) {
-		.loading-shop-featured-card { flex-basis: calc(50% - .5rem); }
-		.loading-shop-category-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-		.loading-shop-category-icon { width: 4rem; height: 4rem; }
-		.loading-shop-discover-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-		.loading-shop-discover-card .loading-image { height: 10rem; }
-	}
-	@media (min-width: 900px) {
-		.loading-shop-featured-card { flex-basis: calc(33.333% - .68rem); }
-		.loading-shop-discover-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-		.loading-shop-discover-card .loading-image { height: 11rem; }
-	}
-	@media (min-width: 640px) {
-		.loading-body.loading-shop-body { padding-right: 2rem; padding-left: 2rem; }
-	}
-	@media (min-width: 1024px) {
-		.loading-body.loading-shop-body { padding-right: 2.5rem; padding-left: 2.5rem; }
-	}
-	@media (min-width: 1200px) {
-		.loading-shop-featured-card { flex-basis: calc(25% - .75rem); }
-	}
-	@media (max-width: 420px) {
-		.loading-body.loading-shop-body { padding-right: .85rem; padding-left: .85rem; }
-		.loading-shop-category-grid { gap: .65rem .35rem; }
-		.loading-shop-category-icon { width: 3.2rem; height: 3.2rem; }
-		.loading-shop-discover-card .loading-image { height: 7rem; }
-	}
-
-	.loading-admin-settings { width: min(100%, 38rem); margin: 0; }
-	.loading-admin-profile { display: grid; justify-items: center; gap: .65rem; padding: .75rem 0 1rem; }
-	.loading-admin-profile > i:not(:first-child) { height: .7rem; border-radius: .3rem; }
-	.loading-admin-details { display: grid; width: min(100%, 22rem); gap: .55rem; margin: .5rem auto 1.25rem; }
-	.loading-admin-detail-row { display: flex; justify-content: space-between; gap: 1rem; }
-	.loading-admin-detail-row i { width: 42%; height: .65rem; border-radius: .3rem; }
-	.loading-admin-detail-row i:last-child { width: 35%; }
-	.loading-admin-preferences { border-top: 1px solid #edf1f5; padding-top: 1.1rem; }
-	.loading-admin-section-title { width: 7rem; height: .8rem; margin-bottom: .8rem; }
-	.loading-admin-setting-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.2rem; }
-	.loading-admin-setting-row i:first-child { width: 7rem; height: .7rem; }
-	.loading-admin-setting-row i:last-child { width: 2.5rem; height: 1.3rem; border-radius: 1rem; }
-	.loading-admin-password { display: grid; gap: .75rem; }
-	.loading-admin-password-field { display: grid; gap: .35rem; }
-	.loading-admin-password-field i:first-child { width: 7rem; height: .6rem; }
-	.loading-admin-password-field i:last-child { height: 2.4rem; border-radius: .55rem; }
-	.loading-admin-password-button { width: 8rem; height: 2.2rem; margin-top: .75rem; border-radius: .5rem; }
-	@media (max-width: 560px) { .loading-admin-detail-row { gap: .65rem; }.loading-admin-detail-row i { width: 48%; }.loading-admin-detail-row i:last-child { width: 40%; } }
-
-	.loading-admin-accounts,
-	.loading-teacher-membership { min-width: 0; }
-	.loading-admin-accounts .loading-panel,
-	.loading-teacher-membership .loading-panel { overflow-x: auto; }
-	.loading-admin-accounts .loading-admin-title-actions,
-	.loading-teacher-membership .loading-admin-title-actions { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
-	.loading-admin-title-copy { display: grid; gap: .65rem; }
-	.loading-admin-title-copy .loading-block.title { width: min(17rem, 70%); }
-	.loading-admin-title-actions > .skeleton-block { width: 8rem; height: 2.4rem; flex: 0 0 auto; border-radius: .55rem; }
-	.loading-signup-notice { display: flex; align-items: center; gap: .8rem; margin-bottom: 1rem; border: 1px solid #dbeafe; border-radius: .6rem; background: #eff6ff; padding: .8rem 1rem; }
-	.loading-signup-notice > i:first-child { width: .65rem; height: .65rem; flex: 0 0 auto; border-radius: 50%; }
-	.loading-signup-notice > i:last-child { width: min(25rem, 80%); height: .7rem; border-radius: .3rem; }
-	.loading-admin-toolbar { display: flex; align-items: flex-end; gap: .75rem; margin-bottom: 1rem; }
-	.loading-admin-toolbar-field { display: grid; width: min(19rem, 45%); gap: .4rem; }
-	.loading-admin-toolbar-field:last-of-type { width: min(11rem, 30%); }
-	.loading-admin-toolbar-field i:first-child { width: 4.5rem; height: .55rem; border-radius: .3rem; }
-	.loading-admin-toolbar-field i:last-child { height: 2.4rem; border: 1px solid #e4eaf2; border-radius: .45rem; }
-	.loading-admin-toolbar > .loading-block { width: 5rem; margin: 0 0 .75rem auto; }
-	.loading-admin-account-table { min-width: 58rem; }
-	.loading-admin-account-row { display: grid; grid-template-columns: 1.5fr 1.25fr .85fr .65fr 1.1fr; gap: 1rem; align-items: center; border-top: 1px solid #edf1f5; padding: .95rem 0; }
-	.loading-admin-account-row.table-head { border-top: 0; padding: .2rem 0 .75rem; }
-	.loading-admin-account-row.table-head i { height: .55rem; }
-	.loading-admin-account-cell { display: grid; min-width: 0; gap: .5rem; }
-	.loading-admin-account-cell i { height: .65rem; border-radius: .3rem; }
-	.loading-admin-account-cell i:first-child { width: 76%; height: .75rem; }
-	.loading-admin-account-cell i:last-child { width: 92%; }
-	.loading-admin-account-cell:nth-child(3) i:first-child { width: 60%; }
-	.loading-admin-account-cell:nth-child(4) i { width: 68%; height: 1.25rem; border-radius: 1rem; }
-	.loading-admin-actions { display: flex; gap: .35rem; }
-	.loading-admin-actions i { width: 3rem; height: 1.8rem; border-radius: .4rem; }
-	.loading-teacher-table { min-width: 68rem; }
-	.loading-teacher-row { display: grid; grid-template-columns: 1fr .8fr 1.05fr 1.05fr 1.8fr; gap: 1rem; align-items: center; border-top: 1px solid #edf1f5; padding: .85rem 0; }
-	.loading-teacher-row.table-head { border-top: 0; padding: .15rem 0 .75rem; }
-	.loading-teacher-row.table-head i { height: .55rem; }
-	.loading-teacher-cell { display: grid; min-width: 0; gap: .5rem; }
-	.loading-teacher-cell > i { width: 78%; height: .65rem; border-radius: .3rem; }
-	.loading-teacher-cell > i:last-child { width: 56%; }
-	.loading-teacher-cell.membership-copy > i:first-child { width: 62%; height: .75rem; }
-	.loading-teacher-form { display: grid; gap: .5rem; }
-	.loading-teacher-form > i { height: 1.8rem; border: 1px solid #e4eaf2; border-radius: .4rem; }
-	.loading-teacher-form .loading-teacher-dates { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-	.loading-teacher-form .loading-teacher-dates i { height: 1.8rem; border: 1px solid #e4eaf2; border-radius: .4rem; }
-	.loading-teacher-form > i:last-child { width: 6rem; height: 1.8rem; border: 0; border-radius: .4rem; }
-
-	.loading-utility-topbar { display: flex; min-height: 3.9rem; align-items: center; justify-content: space-between; margin: -1.15rem calc(clamp(1rem, 3vw, 3rem) * -1) 1rem; border-bottom: 1px solid #e4eaf2; background: white; padding: .55rem clamp(1rem, 3vw, 3rem); }
-	.loading-utility-title { display: grid; gap: .35rem; }
-	.loading-utility-title i:first-child { width: 4.5rem; height: .9rem; }
-	.loading-utility-title i:last-child { width: 7rem; height: .55rem; }
-	.loading-utility-actions { display: flex; align-items: center; gap: .5rem; }
-	.loading-utility-actions i:first-child { width: 7rem; height: 2rem; border: 1px solid #e4eaf2; border-radius: .45rem; }
-	.loading-utility-actions i:nth-child(2),
-	.loading-utility-actions i:last-child { width: 2rem; height: 2rem; border: 1px solid #e4eaf2; border-radius: 50%; }
-	.loading-utility-actions i:last-child { background: #e7edf4; }
-	.loading-body.loading-utilities { max-width: none; padding-top: 1.15rem; }
-	.loading-utility-overview { margin-bottom: 1rem; padding: 1rem 1.1rem; }
-	.loading-utility-overview-heading { display: flex; align-items: center; gap: .65rem; }
-	.loading-utility-overview-heading > i:first-child { width: 1.65rem; height: 1.65rem; flex: 0 0 auto; border-radius: 50%; }
-	.loading-utility-overview-copy { display: grid; flex: 1; gap: .4rem; }
-	.loading-utility-overview-copy i:first-child { width: 11rem; height: .9rem; }
-	.loading-utility-overview-copy i:last-child { width: min(23rem, 90%); height: .6rem; }
-	.loading-utility-overview-heading > i:last-child { width: 7rem; height: 2rem; border: 1px solid #e4eaf2; border-radius: .45rem; }
-	.loading-utility-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem; margin-top: .75rem; }
-	.loading-utility-stat { display: grid; min-height: 4.7rem; align-content: center; gap: .45rem; border: 1px solid #e6eaf0; border-radius: .6rem; background: #fbfcfd; padding: .7rem .8rem; }
-	.loading-utility-stat i:first-child { width: 48%; height: .55rem; }
-	.loading-utility-stat i:nth-child(2) { width: 60%; height: 1.1rem; }
-	.loading-utility-stat i:last-child { width: 36%; height: .55rem; }
-	.loading-utility-overview .loading-utility-stat i:last-child { width: 60%; height: 1.1rem; }
-	.loading-utility-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; margin-top: .65rem; }
-	.loading-utility-link { display: grid; gap: .4rem; border: 1px solid #e4eaf2; border-radius: .6rem; padding: .65rem .8rem; }
-	.loading-utility-link i:first-child { width: 40%; height: .65rem; }
-	.loading-utility-link i:last-child { width: 72%; height: .55rem; }
-	.loading-utility-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 1rem 0 .6rem; }
-	.loading-utility-section-copy { display: grid; gap: .4rem; }
-	.loading-utility-section-copy i:first-child { width: 9rem; height: .8rem; }
-	.loading-utility-section-copy i:last-child { width: 15rem; height: .55rem; }
-	.loading-utility-section-actions { display: flex; gap: .5rem; }
-	.loading-utility-section-actions i { width: 7rem; height: 2rem; border: 1px solid #e4eaf2; border-radius: .45rem; }
-	.loading-utility-section-actions i:last-child { width: 6.5rem; }
-	.loading-utility-account-stats { margin-top: 0; }
-	.loading-utility-account-layout { display: grid; grid-template-columns: minmax(0, 2.5fr) minmax(13rem, .95fr); gap: .65rem; margin-top: .65rem; }
-	.loading-utility-account,
-	.loading-utility-activity { min-width: 0; padding: .9rem; }
-	.loading-utility-account-heading { display: flex; align-items: center; gap: .6rem; margin-bottom: 1rem; }
-	.loading-utility-account-heading > i:first-child { width: 1.8rem; height: 1.8rem; border-radius: .45rem; }
-	.loading-utility-account-heading > i:last-child { width: 8rem; height: .7rem; margin-left: auto; border-radius: 1rem; }
-	.loading-utility-account-name { display: grid; gap: .4rem; }
-	.loading-utility-account-name i:first-child { width: 12rem; height: .75rem; }
-	.loading-utility-account-name i:last-child { width: 9rem; height: .55rem; }
-	.loading-utility-details { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
-	.loading-utility-detail { display: grid; gap: .4rem; }
-	.loading-utility-detail i:first-child { width: 55%; height: .55rem; }
-	.loading-utility-detail i:nth-child(2) { width: 92%; height: .65rem; }
-	.loading-utility-detail i:last-child { width: 70%; height: .55rem; }
-	.loading-utility-service-list { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .8rem; }
-	.loading-utility-service-list i { width: 6rem; height: 2rem; border-radius: .55rem; }
-	.loading-utility-activity-heading { width: 70%; height: .75rem; margin-bottom: 1rem; }
-	.loading-utility-activity-item { display: grid; gap: .4rem; border-left: 2px solid #e4eaf2; padding: .1rem 0 .9rem .9rem; }
-	.loading-utility-activity-item i:first-child { width: 86%; height: .55rem; }
-	.loading-utility-activity-item i:nth-child(2) { width: 54%; height: .65rem; }
-	.loading-utility-activity-item i:last-child { width: 44%; height: .5rem; }
-	:global(html[data-theme='dark'] .loading-signup-notice) { border-color: #2f5289; background: #152b4a; }
-	@media (max-width: 900px) { .loading-utility-account-layout { grid-template-columns: 1fr; } }
-	@media (max-width: 760px) { .loading-utility-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }.loading-utility-overview-heading > i:last-child { display: none; }.loading-admin-title-actions { align-items: flex-start; }.loading-utility-details { grid-template-columns: 1fr; } }
-	@media (max-width: 560px) { .loading-admin-title-actions { flex-direction: column; }.loading-admin-toolbar { align-items: stretch; flex-wrap: wrap; }.loading-admin-toolbar-field { width: 100%; }.loading-admin-toolbar-field:last-of-type { width: calc(60% - .4rem); }.loading-admin-toolbar > .loading-block { width: 4rem; margin: 0 0 .7rem auto; }.loading-utility-section-heading { align-items: flex-start; flex-direction: column; }.loading-utility-section-actions { width: 100%; }.loading-utility-section-actions i { flex: 1; }.loading-utility-links { grid-template-columns: 1fr; } }
-
 	/* Fade + slide entrance replayed on reload (fresh mount) or right after a successful login (key bump) */
 	@keyframes dashboard-enter {
 		from { opacity: 0; transform: translateY(22px); }
@@ -1086,220 +745,6 @@
 				<button type="button" onclick={closeLogoutConfirmation} class="logout-confirmation-cancel rounded-xl bg-zinc-200 px-4 py-3 text-sm font-bold text-zinc-700 transition hover:bg-zinc-300">Cancel</button>
 				<button type="button" onclick={confirmLogout} class="logout-confirmation-submit rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-red-700">Confirm Log Out</button>
 			</div>
-		</div>
-	</div>
-{/if}
-
-{#if showLoadingSkeleton}
-	<div class="page-loading-overlay" class:staff-loading={isStaffWorkspace} role="status" aria-live="polite" aria-label="Loading page">
-		<span class="sr-only">Loading page</span>
-		<div class="loading-stage" aria-hidden="true">
-			<section class="loading-content">
-				{#if !isStaffWorkspace && loadingKind !== 'login' && loadingKind !== 'cart'}
-					<div class="loading-topbar"><i class="skeleton-block loading-topbar-brand"></i><div class="loading-topbar-actions"><i></i><i></i></div></div>
-				{/if}
-				{#if loadingKind === 'home'}
-					<section class="loading-featured"><div class="loading-featured-copy"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="loading-featured-art"><i></i></div></section>
-					<div class="loading-section"><i class="skeleton-block loading-section-title"></i><div class="loading-cards">{#each [0, 1, 2] as card (card)}<article class="loading-card"><div class="loading-image"></div><div class="loading-card-copy"><i></i><i></i><i></i></div></article>{/each}</div></div>
-				{:else if loadingKind === 'login'}
-					<div class="loading-login"><section class="loading-panel"><i class="skeleton-block loading-profile-avatar"></i><div class="loading-heading"><i class="loading-block title"></i><i class="loading-block subtitle"></i></div>{#each [0, 1, 2] as field (field)}<div class="loading-form-field"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>{/each}</section></div>
-				{:else}
-					<div class="loading-body" class:loading-narrow={loadingKind === 'account'} class:user-account={loadingKind === 'account' && !isStaffWorkspace} class:loading-utilities={loadingKind === 'admin-utilities'} class:loading-shop-body={loadingKind === 'shop'}>
-						{#if loadingKind === 'admin-accounts'}
-							<div class="loading-admin-accounts">
-								<div class="loading-admin-title-actions">
-									<div class="loading-admin-title-copy"><i class="loading-block short"></i><i class="loading-block title"></i><i class="loading-block subtitle"></i></div>
-									<i class="skeleton-block"></i>
-								</div>
-								<div class="loading-signup-notice"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-								<section class="loading-panel">
-									<div class="loading-admin-toolbar">
-										<div class="loading-admin-toolbar-field"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-										<div class="loading-admin-toolbar-field"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-										<i class="loading-block"></i>
-									</div>
-									<div class="loading-admin-account-table">
-										<div class="loading-admin-account-row table-head">{#each [0, 1, 2, 3, 4] as column (column)}<i class="skeleton-block"></i>{/each}</div>
-										{#each [0, 1, 2, 3, 4] as row (row)}
-											<div class="loading-admin-account-row">
-												<div class="loading-admin-account-cell"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-												<div class="loading-admin-account-cell"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-												<div class="loading-admin-account-cell"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-												<div class="loading-admin-account-cell"><i class="skeleton-block"></i></div>
-												<div class="loading-admin-actions">{#each [0, 1, 2] as action (action)}<i class="skeleton-block"></i>{/each}</div>
-											</div>
-										{/each}
-									</div>
-								</section>
-							</div>
-						{:else if loadingKind === 'teacher-membership'}
-							<div class="loading-teacher-membership">
-								<div class="loading-admin-title-actions">
-									<div class="loading-admin-title-copy"><i class="loading-block short"></i><i class="loading-block title"></i><i class="loading-block subtitle"></i></div>
-								</div>
-								<section class="loading-panel">
-									<div class="loading-teacher-table">
-										<div class="loading-teacher-row table-head">{#each [0, 1, 2, 3, 4] as column (column)}<i class="skeleton-block"></i>{/each}</div>
-										{#each [0, 1, 2, 3] as row (row)}
-											<div class="loading-teacher-row">
-												<div class="loading-teacher-cell"><i class="skeleton-block"></i></div>
-												<div class="loading-teacher-cell"><i class="skeleton-block"></i></div>
-												<div class="loading-teacher-cell"><i class="skeleton-block"></i></div>
-												<div class="loading-teacher-cell membership-copy"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-												<div class="loading-teacher-form">
-													<i class="skeleton-block"></i>
-													<div class="loading-teacher-dates"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-													<i class="skeleton-block"></i>
-												</div>
-											</div>
-										{/each}
-									</div>
-								</section>
-							</div>
-						{:else if loadingKind === 'admin-utilities'}
-							<header class="loading-utility-topbar">
-								<div class="loading-utility-title"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-								<div class="loading-utility-actions"><i class="skeleton-block"></i><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-							</header>
-							<section class="loading-panel loading-utility-overview">
-								<div class="loading-utility-overview-heading">
-									<i class="skeleton-block"></i>
-									<div class="loading-utility-overview-copy"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-									<i class="skeleton-block"></i>
-								</div>
-								<div class="loading-utility-stats">{#each [0, 1, 2, 3] as stat (stat)}<div class="loading-utility-stat"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>{/each}</div>
-								<div class="loading-utility-links">{#each [0, 1] as link (link)}<div class="loading-utility-link"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>{/each}</div>
-							</section>
-							<div class="loading-utility-section-heading">
-								<div class="loading-utility-section-copy"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-								<div class="loading-utility-section-actions"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>
-							</div>
-							<div class="loading-utility-stats loading-utility-account-stats">{#each [0, 1, 2, 3] as stat (stat)}<div class="loading-utility-stat"><i class="skeleton-block"></i><i class="skeleton-block"></i><i class="skeleton-block"></i></div>{/each}</div>
-							<div class="loading-utility-account-layout">
-								<section class="loading-panel loading-utility-account">
-									<div class="loading-utility-account-heading"><i class="skeleton-block"></i><div class="loading-utility-account-name"><i class="skeleton-block"></i><i class="skeleton-block"></i></div><i class="skeleton-block"></i></div>
-									<div class="loading-utility-details">{#each [0, 1, 2] as detail (detail)}<div class="loading-utility-detail"><i class="skeleton-block"></i><i class="skeleton-block"></i><i class="skeleton-block"></i></div>{/each}</div>
-									<div class="loading-utility-service-list">{#each [0, 1, 2, 3] as service (service)}<i class="skeleton-block"></i>{/each}</div>
-								</section>
-								<aside class="loading-panel loading-utility-activity">
-									<i class="skeleton-block loading-utility-activity-heading"></i>
-									{#each [0, 1, 2] as activity (activity)}<div class="loading-utility-activity-item"><i class="skeleton-block"></i><i class="skeleton-block"></i><i class="skeleton-block"></i></div>{/each}
-								</aside>
-							</div>
-						{:else if loadingKind === 'account'}
-							<div class="loading-heading"><i class="loading-block short"></i><i class="loading-block title"></i><i class="loading-block subtitle"></i></div><section class="loading-panel loading-account"><div class="loading-panel-heading"><i></i></div><div class="loading-account-center"><i class="skeleton-block loading-profile-avatar"></i><i class="loading-block" style="width: 9rem"></i><i class="loading-block" style="width: 6rem"></i></div><div class="loading-settings-row"><i class="skeleton-block"></i><i class="skeleton-block"></i></div></section>
-						{:else if loadingKind === 'orders'}
-						<div class="loading-orders"><div class="loading-heading"><i class="loading-block title"></i><i class="loading-block subtitle"></i></div><div class="loading-order-filters">{#each [0, 1, 2, 3] as filter (filter)}<i class="skeleton-block"></i>{/each}</div>{#each [0, 1] as order (order)}<section class="loading-panel loading-order-panel"><div class="loading-panel-heading"><i></i><i></i></div><i class="loading-block loading-order-title"></i>{#each [0, 1, 2] as item (item)}<div class="loading-order-item"><i class="skeleton-block loading-order-checkbox"></i><i class="skeleton-block loading-order-thumbnail"></i><div class="loading-order-copy"><i class="loading-block"></i><i class="loading-block"></i></div><i class="skeleton-block loading-order-quantity"></i><i class="skeleton-block loading-order-price"></i></div>{/each}</section>{/each}</div>
-						{:else if loadingKind === 'shop'}
-						<div class="loading-shop-page">
-							<div class="loading-shop-heading">
-								<i class="loading-block short"></i>
-								<i class="loading-block title"></i>
-								<i class="loading-block subtitle"></i>
-							</div>
-
-							<section class="loading-shop-section">
-								<div class="loading-shop-section-heading">
-									<div>
-										<i class="loading-block loading-shop-eyebrow"></i>
-										<i class="loading-block loading-shop-title"></i>
-									</div>
-									<i class="loading-block loading-shop-count"></i>
-								</div>
-								<div class="loading-shop-featured-mask">
-									<div class="loading-shop-featured-track">
-										{#each [0, 1, 2, 3, 4, 5, 6, 7] as card (card)}
-											<article class="loading-card loading-shop-featured-card">
-												<div class="loading-shop-featured-topline">
-													<i class="skeleton-block loading-shop-featured-badge"></i>
-													<i class="skeleton-block loading-shop-featured-category"></i>
-												</div>
-												<i class="skeleton-block loading-shop-featured-image"></i>
-												<div class="loading-shop-featured-copy">
-													<i class="skeleton-block"></i>
-													<i class="skeleton-block"></i>
-													<i class="skeleton-block"></i>
-												</div>
-											</article>
-										{/each}
-									</div>
-								</div>
-								<div class="loading-shop-controls">
-									<i class="skeleton-block"></i>
-									<i class="skeleton-block"></i>
-								</div>
-							</section>
-
-							<section class="loading-shop-section">
-								<div class="loading-shop-section-heading">
-									<div>
-										<i class="loading-block loading-shop-eyebrow"></i>
-										<i class="loading-block loading-shop-title"></i>
-									</div>
-								</div>
-								<div class="loading-shop-category-grid">
-									{#each [0, 1, 2, 3, 4, 5, 6, 7] as category (category)}
-										<div class="loading-shop-category">
-											<i class="skeleton-block loading-shop-category-icon"></i>
-											<i class="skeleton-block loading-shop-category-label"></i>
-										</div>
-									{/each}
-								</div>
-							</section>
-
-							<section class="loading-shop-section">
-								<div class="loading-shop-section-heading">
-									<div>
-										<i class="loading-block loading-shop-eyebrow"></i>
-										<i class="loading-block loading-shop-title"></i>
-										<i class="loading-block loading-shop-description"></i>
-									</div>
-								</div>
-								<div class="loading-shop-discover-grid">
-									{#each [0, 1, 2, 3] as card (card)}
-										<article class="loading-card loading-shop-discover-card">
-											<i class="loading-image"></i>
-											<div class="loading-card-copy">
-												<i></i>
-												<i></i>
-												<i></i>
-												<i class="loading-shop-product-action"></i>
-											</div>
-										</article>
-									{/each}
-								</div>
-							</section>
-						</div>
-						{:else if loadingKind === 'products'}
-						<div class="loading-heading"><i class="loading-block short"></i><div class="loading-panel-heading"><i class="loading-block title"></i><i class="skeleton-block" style="width: 8rem"></i></div><i class="loading-block subtitle"></i></div><div class="loading-cards loading-products-grid">{#each [0, 1, 2, 3, 4, 5, 6, 7] as card (card)}<article class="loading-card loading-product-card"><div class="loading-image"></div><div class="loading-card-copy"><i></i><i></i><i></i></div></article>{/each}</div>
-						{:else if loadingKind === 'about'}
-						<div class="loading-heading"><i class="loading-block short"></i><i class="loading-block title"></i><i class="loading-block subtitle"></i></div><div class="loading-about-grid"><section class="loading-panel loading-about-copy">{#each [0, 1, 2, 3, 4, 5, 6, 7] as line (line)}<i class="skeleton-block"></i>{/each}</section><section class="loading-panel loading-about-copy">{#each [0, 1, 2, 3, 4] as line (line)}<i class="skeleton-block"></i>{/each}</section></div>
-						{:else if loadingKind === 'cart'}
-						<div class="loading-topbar"><i class="skeleton-block loading-mark"></i><div class="loading-card-copy"><i style="width: 8rem"></i><i style="width: 5rem"></i></div></div><div class="loading-body"><div class="loading-heading"><i class="loading-block title"></i></div><div class="loading-cart"><section class="loading-panel">{#each [0, 1, 2] as item (item)}<div class="loading-cart-item"><i class="skeleton-block loading-cart-image"></i><div class="loading-cart-copy"><i></i><i></i></div><i class="skeleton-block loading-cart-price"></i></div>{/each}</section><section class="loading-panel loading-cart-summary"><i class="skeleton-block"></i><i class="skeleton-block"></i></section></div></div>
-						{:else if loadingKind === 'admin-settings'}
-						<div class="loading-heading"><i class="loading-block short"></i><i class="loading-block title"></i><i class="loading-block subtitle"></i></div>
-						<section class="loading-panel loading-admin-settings">
-							<div class="loading-panel-heading"><i></i></div>
-							<div class="loading-admin-profile"><i class="skeleton-block loading-profile-avatar"></i><i class="loading-block" style="width: 11rem"></i><i class="loading-block" style="width: 8rem"></i></div>
-							<div class="loading-admin-details">{#each [0, 1, 2, 3] as row (row)}<div class="loading-admin-detail-row"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>{/each}</div>
-							<div class="loading-admin-preferences"><i class="loading-block loading-admin-section-title"></i><div class="loading-admin-setting-row"><i class="skeleton-block"></i><i class="skeleton-block"></i></div><i class="loading-block loading-admin-section-title"></i><div class="loading-admin-password">{#each [0, 1] as field (field)}<div class="loading-admin-password-field"><i class="loading-block"></i><i class="skeleton-block"></i></div>{/each}</div><i class="skeleton-block loading-admin-password-button"></i></div>
-						</section>
-						{:else if loadingKind === 'admin-dashboard'}
-						<div class="loading-heading"><i class="loading-block short"></i><div class="loading-panel-heading"><i class="loading-block title"></i><i class="skeleton-block" style="width: 5rem"></i></div><i class="loading-block subtitle"></i></div><div class="loading-stats">{#each [0, 1, 2, 3] as stat (stat)}<article class="loading-stat"><i></i><i></i><i></i></article>{/each}</div><div class="loading-dashboard-charts"><section class="loading-panel"><div class="loading-panel-heading"><i></i><i></i></div><div class="loading-chart">{#each [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as bar (bar)}<i class="skeleton-block"></i>{/each}</div></section><section class="loading-panel"><div class="loading-panel-heading"><i></i></div><div class="loading-account-center"><i class="skeleton-block loading-profile-avatar"></i><i class="loading-block" style="width: 7rem"></i></div></section></div><section class="loading-panel"><div class="loading-panel-heading"><i></i><i></i></div><div class="loading-cards">{#each [0, 1, 2] as group (group)}<div class="loading-card-copy"><i></i><i></i><i></i><i></i></div>{/each}</div></section>
-						{:else if loadingKind === 'inventory'}
-						<div class="loading-heading"><i class="loading-block short"></i><div class="loading-panel-heading"><i class="loading-block title"></i><i class="skeleton-block" style="width: 6rem"></i></div><i class="loading-block subtitle"></i></div><div class="loading-stats">{#each [0, 1, 2, 3] as stat (stat)}<article class="loading-stat"><i></i><i></i><i></i></article>{/each}</div><section class="loading-panel"><div class="loading-panel-heading"><i></i></div><div class="loading-cards">{#each [0, 1, 2, 3, 4] as profile (profile)}<div class="loading-card-copy loading-card"><i></i><i></i></div>{/each}</div></section><section class="loading-panel"><div class="loading-panel-heading"><i></i><i></i></div>{#each [0, 1, 2, 3, 4] as row (row)}<div class="loading-table-row"><i></i><i></i><i></i><i></i></div>{/each}</section>
-						{:else if loadingKind === 'inventory-form'}
-						<div class="loading-heading"><i class="loading-block short"></i><i class="loading-block title"></i><i class="loading-block subtitle"></i></div><section class="loading-panel"><div class="loading-panel-heading"><i></i></div><div class="loading-form-grid">{#each [0, 1, 2, 3, 4, 5] as field (field)}<div class="loading-form-field"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>{/each}</div><div class="loading-panel-heading" style="margin-top: 1.5rem"><i></i><i></i></div><div class="loading-table-row"><i></i><i></i><i></i><i></i></div></section>
-						{:else if loadingKind === 'reports'}
-						<div class="loading-heading"><i class="loading-block short"></i><div class="loading-panel-heading"><i class="loading-block title"></i><i class="skeleton-block" style="width: 7rem"></i></div><i class="loading-block subtitle"></i></div><section class="loading-panel"><div class="loading-panel-heading"><i></i><i></i></div><div class="loading-report-filters">{#each [0, 1, 2, 3] as filter (filter)}<div class="loading-filter"><i class="skeleton-block"></i><i class="skeleton-block"></i></div>{/each}</div></section><div class="loading-stats">{#each [0, 1, 2, 3] as stat (stat)}<article class="loading-stat"><i></i><i></i><i></i></article>{/each}</div><section class="loading-panel"><div class="loading-panel-heading"><i></i><i></i></div>{#each [0, 1, 2, 3, 4] as row (row)}<div class="loading-table-row"><i></i><i></i><i></i><i></i></div>{/each}</section>
-						{:else if loadingKind === 'cashier-pos'}
-						<div class="loading-heading"><i class="loading-block short"></i><i class="loading-block title"></i><i class="loading-block subtitle"></i></div><div class="loading-stats">{#each [0, 1, 2, 3] as stat (stat)}<article class="loading-stat"><i></i><i></i><i></i></article>{/each}</div><section class="loading-panel"><div class="loading-panel-heading"><i></i><i></i></div><div class="loading-cards">{#each [0, 1, 2] as session (session)}<div class="loading-card-copy loading-card"><i></i><i></i><i></i></div>{/each}</div></section><section class="loading-panel"><div class="loading-panel-heading"><i></i><i></i></div>{#each [0, 1, 2, 3, 4] as row (row)}<div class="loading-table-row"><i></i><i></i><i></i><i></i></div>{/each}</section>
-						{:else}
-						<div class="loading-heading"><i class="loading-block short"></i><i class="loading-block title"></i><i class="loading-block subtitle"></i></div><section class="loading-panel">{#each [0, 1, 2, 3, 4] as line (line)}<div class="loading-table-row"><i></i><i></i><i></i><i></i></div>{/each}</section>
-						{/if}
-					</div>
-				{/if}
-			</section>
 		</div>
 	</div>
 {/if}

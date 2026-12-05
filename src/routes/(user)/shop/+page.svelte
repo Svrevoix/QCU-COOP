@@ -10,6 +10,7 @@
 	import type { Product, ProductCategory } from '$lib/products';
 	let { data } = $props();
 	import { productThumbnailClasses } from '$lib/productPresentation';
+	const productGridSkeletons = Array.from({ length: 8 }, (_, index) => index);
 
 	const categories: {
 		id: ProductCategory;
@@ -72,6 +73,9 @@
 	let featuredInteractionTimer: ReturnType<typeof setTimeout> | undefined;
 	let featuredAddedProductId = $state<string | null>(null);
 	let featuredAddResetTimer: ReturnType<typeof setTimeout> | undefined;
+	let catalogProducts = $state<Product[]>([]);
+	let catalogLoading = $state(true);
+	let catalogError = $state(false);
 	let randomizedProducts = $state<Product[]>([]);
 	let discoveredProducts = $derived.by(() => {
 		const categoryProducts =
@@ -85,8 +89,8 @@
 	});
 	let visibleProducts = $derived(discoveredProducts.slice(0, 10));
 	let featuredProducts = $derived.by(() => {
-		const available = data.products.filter((product: Product) => product.featured);
-		return (available.length ? available : data.products).slice(0, 8) as Product[];
+		const available = catalogProducts.filter((product) => product.featured);
+		return (available.length ? available : catalogProducts).slice(0, 8);
 	});
 
 	const productPrice = (product: Product) => product.price ?? product.variants?.[0]?.price;
@@ -150,6 +154,28 @@
 		return shuffled;
 	}
 
+	$effect(() => {
+		let active = true;
+		catalogLoading = true;
+		catalogError = false;
+		void data.catalog
+			.then((catalog: { products: Product[] }) => {
+				if (!active) return;
+				catalogProducts = catalog.products;
+				randomizedProducts = shuffleProducts(catalog.products);
+				catalogLoading = false;
+			})
+			.catch((cause: unknown) => {
+				console.error('Unable to load the shop catalog from Supabase.', cause);
+				if (!active) return;
+				catalogLoading = false;
+				catalogError = true;
+			});
+		return () => {
+			active = false;
+		};
+	});
+
 	function handleProductImageError(event: Event) {
 		const image = event.currentTarget;
 		if (image instanceof HTMLImageElement) {
@@ -184,7 +210,6 @@
 			if (isReload) history.scrollRestoration = previousScrollRestoration;
 		};
 
-		randomizedProducts = shuffleProducts(data.products);
 		const sections = document.querySelectorAll<HTMLElement>('.shop-reveal');
 		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 		const resetReveals = () => {
@@ -225,6 +250,8 @@
 			previousFrameTime = timestamp;
 			if (
 				track &&
+				!catalogLoading &&
+				featuredProducts.length > 0 &&
 				!reducedMotion &&
 				!featuredInteractionPaused &&
 				!(window.matchMedia('(hover: hover)').matches && track.matches(':hover')) &&
@@ -461,7 +488,29 @@
 			{/if}
 		</div>
 
-		{#if visibleProducts.length}
+		{#if catalogLoading}
+			<div class="product-grid catalog-skeleton-grid" role="status" aria-label="Loading products" aria-busy="true">
+				{#each productGridSkeletons as skeleton}
+					<article class="shop-product-card skeleton-product-card" aria-hidden="true">
+						<div class="shop-product-image skeleton-shimmer"></div>
+						<div class="shop-product-info">
+							<div class="skeleton-product-meta">
+								<span class="skeleton-shape skeleton-category"></span>
+								<span class="skeleton-shape skeleton-stock"></span>
+							</div>
+							<span class="skeleton-shape skeleton-title"></span>
+							<span class="skeleton-shape skeleton-price"></span>
+							<span class="skeleton-shape skeleton-action"></span>
+						</div>
+					</article>
+				{/each}
+			</div>
+		{:else if catalogError}
+			<div class="empty-products" role="alert">
+				The product catalog could not be loaded.
+				<a href="/shop" data-sveltekit-reload>Try again</a>
+			</div>
+		{:else if visibleProducts.length}
 			<div class="product-grid">
 				{#each visibleProducts as product (product.id)}
 					<article class="shop-product-card group">
@@ -535,6 +584,8 @@
 		--shop-line: #e2e8f0;
 		--shop-card: #fff;
 		--shop-surface: #f3f6fb;
+		--shop-skeleton-base: rgba(15, 35, 63, 0.08);
+		--shop-skeleton-highlight: rgba(15, 35, 63, 0.14);
 		color: var(--shop-ink);
 	}
 	.shop-heading {
@@ -1067,6 +1118,8 @@
 		--shop-line: #334866;
 		--shop-card: #172640;
 		--shop-surface: #101d35;
+		--shop-skeleton-base: rgba(148, 163, 184, 0.12);
+		--shop-skeleton-highlight: rgba(148, 163, 184, 0.2);
 	}
 	:global(html[data-theme='dark'] .shop-page .shop-eyebrow) {
 		color: #7cb5ff;
@@ -1151,6 +1204,61 @@
 	:global(html[data-theme='dark'] .shop-page .select-product-disabled) {
 		background: #1e293b;
 		color: #94a3b8;
+	}
+	.skeleton-shimmer,
+	.skeleton-shape {
+		background: linear-gradient(
+			90deg,
+			var(--shop-skeleton-base) 20%,
+			var(--shop-skeleton-highlight) 50%,
+			var(--shop-skeleton-base) 80%
+		);
+		background-size: 200% 100%;
+		animation: catalog-skeleton-shimmer 1.6s ease-in-out infinite;
+	}
+	.skeleton-shape {
+		display: block;
+		border-radius: 0.45rem;
+	}
+	.skeleton-product-meta {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+	}
+	.skeleton-category {
+		width: 6.25rem;
+		height: 1.1rem;
+		border-radius: 999px;
+	}
+	.skeleton-stock {
+		width: 3.5rem;
+		height: 0.7rem;
+	}
+	.skeleton-title {
+		width: 86%;
+		height: 3.75rem;
+	}
+	.skeleton-price {
+		width: 42%;
+		height: 1.15rem;
+	}
+	.skeleton-action {
+		width: 100%;
+		height: 2.45rem;
+		margin-top: auto;
+		border-radius: 0.75rem;
+	}
+	@keyframes catalog-skeleton-shimmer {
+		to {
+			background-position: -200% 0;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.skeleton-shimmer,
+		.skeleton-shape {
+			animation: none;
+		}
 	}
 	:global(html[data-theme='dark'] .shop-page .featured-add:not(:disabled)) {
 		background: linear-gradient(to right, #2563eb, #6366f1, #0ea5e9);

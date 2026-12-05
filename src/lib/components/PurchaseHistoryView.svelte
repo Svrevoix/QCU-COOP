@@ -23,12 +23,38 @@
 		}>;
 	};
 
-	type PurchaseHistoryData = {
+	type PurchaseHistoryResult = {
 		orders: HistoryOrder[];
 		historyError?: string | null;
 	};
+	type PurchaseHistoryData = { history: Promise<PurchaseHistoryResult> };
 
 	let { data } = $props<{ data: PurchaseHistoryData }>();
+	let historyResult = $state<PurchaseHistoryResult | null>(null);
+	let historyLoading = $state(true);
+	$effect(() => {
+		let active = true;
+		historyLoading = true;
+		historyResult = null;
+		void data.history
+			.then((result: PurchaseHistoryResult) => {
+				if (!active) return;
+				historyResult = result;
+				historyLoading = false;
+			})
+			.catch((cause: unknown) => {
+				console.error('Unable to resolve purchase history from Supabase.', cause);
+				if (!active) return;
+				historyResult = {
+					orders: [],
+					historyError: 'Purchase history is temporarily unavailable. Check your connection and try again.'
+				};
+				historyLoading = false;
+			});
+		return () => {
+			active = false;
+		};
+	});
 
 	const filters: OrderFilter[] = ['All orders', 'Claimed', 'Ready for pickup', 'Cancelled'];
 	let activeFilter = $state<OrderFilter>('All orders');
@@ -39,7 +65,7 @@
 	let qrCodeUrl = $state('');
 	let qrError = $state('');
 
-	const orders = $derived(data.orders as HistoryOrder[]);
+	const orders = $derived(historyResult?.orders ?? []);
 	const filteredOrders = $derived(orders.filter((order) => activeFilter === 'All orders' || order.status === activeFilter));
 	const qrPayload = $derived(qrOrder
 		? `QCU-COOP|${qrOrder.qrReference}|TOTAL:${qrOrder.total.toFixed(2)}|ITEMS:${qrOrder.items.reduce((sum, item) => sum + item.quantity, 0)}`
@@ -167,7 +193,7 @@
 		<a class="back-button" href="/" aria-label="Back to home">
 			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6" /></svg>
 		</a>
-		<div class="toolbar-title"><h1>Purchase history</h1><p>{orders.length} {orders.length === 1 ? 'ORDER' : 'ORDERS'} <span>·</span> QCU COOP</p></div>
+		<div class="toolbar-title"><h1>Purchase history</h1><p>{historyLoading ? 'Loading orders' : `${orders.length} ${orders.length === 1 ? 'ORDER' : 'ORDERS'}`} <span>·</span> QCU COOP</p></div>
 		<a class="shop-link rounded-xl border border-sky-300/80 bg-gradient-to-r from-sky-100 to-blue-100 text-[#0C2340] transition-all hover:border-transparent hover:from-blue-600 hover:to-sky-500 hover:text-white dark:border-sky-400/25 dark:from-slate-800/90 dark:to-blue-950/80 dark:text-sky-100" href="/shop">Shop</a>
 	</header>
 
@@ -180,7 +206,42 @@
 			{/each}
 		</nav>
 
-		{#if filteredOrders.length}
+		{#if historyLoading}
+			<div class="order-list history-skeleton-list" role="status" aria-label="Loading purchase history" aria-busy="true">
+				<span class="sr-only">Loading purchase history</span>
+				{#each [0, 1] as orderSkeleton}
+					<section class="history-skeleton-card" aria-hidden="true">
+						<header class="history-skeleton-header">
+							<div class="history-skeleton-stack">
+								<span class="history-skeleton-bar skeleton-short"></span>
+								<span class="history-skeleton-bar skeleton-title"></span>
+							</div>
+							<div class="history-skeleton-actions">
+								<span class="history-skeleton-bar skeleton-action"></span>
+								<span class="history-skeleton-bar skeleton-action"></span>
+								<span class="history-skeleton-bar skeleton-action"></span>
+							</div>
+						</header>
+						{#each [0, 1] as itemSkeleton}
+							<div class="history-skeleton-item">
+								<span class="history-skeleton-box skeleton-checkbox"></span>
+								<span class="history-skeleton-box skeleton-thumbnail"></span>
+								<div class="history-skeleton-stack">
+									<span class="history-skeleton-bar skeleton-item-title"></span>
+									<span class="history-skeleton-bar skeleton-short"></span>
+									<span class="history-skeleton-bar skeleton-code"></span>
+								</div>
+								<span class="history-skeleton-box skeleton-quantity"></span>
+								<div class="history-skeleton-stack history-skeleton-price">
+									<span class="history-skeleton-bar skeleton-short"></span>
+									<span class="history-skeleton-bar skeleton-code"></span>
+								</div>
+							</div>
+						{/each}
+					</section>
+				{/each}
+			</div>
+		{:else if filteredOrders.length}
 			<div class="order-list">
 				{#each filteredOrders as order (order.id)}
 					<section class="order-block rounded-2xl border border-sky-200/70 bg-[#F4F9FF] p-5 dark:border-white/10 dark:bg-[#162038] sm:p-6" aria-labelledby={`order-${order.id}`}>
@@ -222,8 +283,8 @@
 					</section>
 				{/each}
 			</div>
-		{:else if data.historyError}
-			<section class="empty-history" role="alert"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" /></svg></span><h2>History is temporarily unavailable</h2><p>{data.historyError}</p>			<a href="/orders" data-sveltekit-reload>Try again</a></section>
+		{:else if historyResult?.historyError}
+			<section class="empty-history" role="alert"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" /></svg></span><h2>History is temporarily unavailable</h2><p>{historyResult.historyError}</p>			<a href="/orders" data-sveltekit-reload>Try again</a></section>
 		{:else}
 			<section class="empty-history"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" /></svg></span><h2>No {activeFilter === 'All orders' ? 'orders yet' : activeFilter.toLowerCase() + ' orders'}</h2><p>Your order history will appear here.</p><a href="/shop">Browse the shop</a></section>
 		{/if}
@@ -263,7 +324,7 @@
 
 <style>
 	:global(body) { margin: 0; background: #0b1120; color: #f4f8ff; font-family: 'Montserrat', sans-serif; }
-	.history-page { display: flex; height: 100vh; height: 100dvh; flex-direction: column; overflow: hidden; background: #0b1120; color: #f4f8ff; }
+	.history-page { --history-skeleton-base: rgba(148, 163, 184, .12); --history-skeleton-highlight: rgba(148, 163, 184, .22); display: flex; height: 100vh; height: 100dvh; flex-direction: column; overflow: hidden; background: #0b1120; color: #f4f8ff; }
 	.history-toolbar { display: flex; min-height: 5rem; flex-shrink: 0; align-items: center; gap: 1rem; border-bottom: 1px solid #1d385c; padding: .8rem clamp(1rem, 4vw, 3.75rem); }
 	.back-button { display: grid; width: 2.75rem; height: 2.75rem; flex: 0 0 auto; place-items: center; border-radius: .7rem; background: #172f50; color: #eaf2ff; }
 	.back-button svg { width: 1.25rem; height: 1.25rem; }
@@ -273,6 +334,26 @@
 	.toolbar-title p span { padding: 0 .3rem; }
 	.shop-link { margin-left: auto; padding: .65rem .9rem; font-size: .76rem; font-weight: 700; text-decoration: none; }
 	.history-content { width: min(100% - 2rem, 65rem); min-height: 0; flex: 1 1 0%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin: 0 auto; padding: 1.25rem 0 2rem; }
+	.history-skeleton-card { overflow: hidden; border: 1px solid #1d385c; border-radius: 1rem; background: #162038; padding: 1.25rem; }
+	.history-skeleton-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; border-bottom: 1px solid #1d385c; padding: .2rem 0 1rem; }
+	.history-skeleton-stack { display: grid; align-content: start; gap: .55rem; }
+	.history-skeleton-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .65rem; }
+	.history-skeleton-item { display: grid; grid-template-columns: 1.25rem 5.25rem minmax(8rem, 1fr) 8.25rem 7rem; align-items: start; gap: 1rem; border-bottom: 1px solid #1d385c; padding: 1.15rem 0; }
+	.history-skeleton-item:last-child { border-bottom: 0; padding-bottom: 0; }
+	.history-skeleton-bar, .history-skeleton-box { display: block; background: linear-gradient(90deg, var(--history-skeleton-base) 20%, var(--history-skeleton-highlight) 50%, var(--history-skeleton-base) 80%); background-size: 200% 100%; animation: history-skeleton-shimmer 1.6s ease-in-out infinite; }
+	.history-skeleton-bar { height: .75rem; border-radius: 999px; }
+	.history-skeleton-box { border-radius: .55rem; }
+	.skeleton-short { width: 7rem; }
+	.skeleton-title { width: 10rem; height: 1.3rem; }
+	.skeleton-action { width: 5.5rem; height: 2.45rem; }
+	.skeleton-checkbox { width: 1.15rem; height: 1.15rem; margin-top: 2rem; }
+	.skeleton-thumbnail { width: 5.25rem; aspect-ratio: 1; }
+	.skeleton-item-title { width: min(100%, 14rem); height: 1rem; }
+	.skeleton-code { width: 5rem; height: .65rem; }
+	.skeleton-quantity { width: 6.75rem; height: 2.45rem; }
+	.history-skeleton-price { justify-items: end; padding-top: .2rem; }
+	@keyframes history-skeleton-shimmer { to { background-position: -200% 0; } }
+	@media (prefers-reduced-motion: reduce) { .history-skeleton-bar, .history-skeleton-box { animation: none; } }
 	.filter-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.8rem; }
 	.filter-tabs button { display: inline-flex; min-height: 2.65rem; align-items: center; gap: .55rem; border: 1px solid #2a4567; border-radius: 999px; background: #10294b; padding: .55rem 1rem; color: #9eb5d6; font: inherit; font-size: .76rem; font-weight: 700; cursor: pointer; transition: background 140ms ease, color 140ms ease, border-color 140ms ease; }
 	.filter-tabs button.active { border-color: transparent; background: linear-gradient(to right, #2563eb, #3b82f6, #0ea5e9); color: #fff; }
@@ -349,6 +430,13 @@
 		.order-meta p { margin-bottom: .8rem; }
 		.order-actions { width: 100%; justify-content: flex-start; }
 		.order-item { grid-template-columns: 1.1rem 4.25rem minmax(0, 1fr) 7rem; gap: .7rem; }
+		.history-skeleton-header { align-items: flex-start; flex-direction: column; }
+		.history-skeleton-actions { width: 100%; justify-content: flex-start; }
+		.history-skeleton-item { grid-template-columns: 1.1rem 4.25rem minmax(0, 1fr) 7rem; gap: .7rem; }
+		.skeleton-checkbox { margin-top: 1.5rem; }
+		.skeleton-thumbnail { width: 4.25rem; }
+		.skeleton-quantity { grid-column: 3; grid-row: 2; }
+		.history-skeleton-price { grid-column: 4; grid-row: 2; justify-items: start; }
 		.item-checkbox { height: 4.25rem; }
 		.item-thumbnail { width: 4.25rem; }
 		.order-total { justify-items: start; }
@@ -362,6 +450,11 @@
 		.filter-tabs { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .25rem; }
 		.filter-tabs button { flex: 0 0 auto; padding: .5rem .8rem; font-size: .68rem; }
 		.order-item { grid-template-columns: 1rem 3.5rem minmax(0, 1fr); gap: .55rem; }
+		.history-skeleton-item { grid-template-columns: 1rem 3.5rem minmax(0, 1fr); gap: .55rem; }
+		.skeleton-checkbox { margin-top: 1.15rem; }
+		.skeleton-thumbnail { width: 3.5rem; }
+		.skeleton-quantity { grid-column: 3; grid-row: 2; }
+		.history-skeleton-price { grid-column: 3; grid-row: 3; }
 		.item-checkbox { height: 3.5rem; }
 		.item-thumbnail { width: 3.5rem; }
 		.item-info h3 { font-size: .82rem; }
@@ -375,7 +468,8 @@
 		.selection-summary strong { font-size: 1rem; }
 	}
 	:global(html:not([data-theme='dark']) body) { background: #eaf2fc; color: #0c2340; }
-	:global(html:not([data-theme='dark']) .history-page) { background: #eaf2fc; color: #0c2340; }
+	:global(html:not([data-theme='dark']) .history-page) { --history-skeleton-base: rgba(12, 35, 64, .08); --history-skeleton-highlight: rgba(12, 35, 64, .14); background: #eaf2fc; color: #0c2340; }
+	:global(html:not([data-theme='dark']) .history-skeleton-card) { border-color: #d9e0ea; background: #f4f9ff; }
 	:global(html:not([data-theme='dark']) .history-toolbar) { border-color: #d9e0ea; }
 	:global(html:not([data-theme='dark']) .back-button) { background: #e8eff7; color: #17385f; }
 	:global(html:not([data-theme='dark']) .toolbar-title h1), :global(html:not([data-theme='dark']) .order-meta h2), :global(html:not([data-theme='dark']) .item-info h3), :global(html:not([data-theme='dark']) .item-price strong), :global(html:not([data-theme='dark']) .selection-summary strong), :global(html:not([data-theme='dark']) .empty-history h2) { color: #10294b; }
@@ -386,6 +480,7 @@
 	:global(html:not([data-theme='dark']) .filter-tabs button:not(.active)) { border-color: #d5dfec; background: #edf3fa; color: #536b8a; }
 	:global(html:not([data-theme='dark']) .order-header) { border-bottom-color: #d9e0ea; }
 	:global(html:not([data-theme='dark']) .order-item) { border-bottom-color: #d9e0ea; }
+	:global(html:not([data-theme='dark']) .history-skeleton-header), :global(html:not([data-theme='dark']) .history-skeleton-item) { border-color: #d9e0ea; }
 	:global(html:not([data-theme='dark']) .status-badge.claimed) { background: #e3f7ed; color: #168251; }
 	:global(html:not([data-theme='dark']) .status-badge.ready) { background: #fff4d9; color: #9b6500; }
 	:global(html:not([data-theme='dark']) .status-badge.cancelled) { background: #fdebed; color: #b42336; }

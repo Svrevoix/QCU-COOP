@@ -7,6 +7,7 @@
 	import type { Product } from '$lib/products';
 	import type { ProductCategory } from '$lib/products';
 	import { productThumbnailClasses } from '$lib/productPresentation';
+	const productGridSkeletons = Array.from({ length: 8 }, (_, index) => index);
 	let { data } = $props();
 	import { productMatchesTag, productSubcategories } from '$lib/productFilters';
 
@@ -65,11 +66,14 @@
 
 	let activeSubcategory = $state('');
 	let activeProductTag = $state('');
+	let catalogProducts = $state<Product[]>([]);
+	let catalogLoading = $state(true);
+	let catalogError = $state(false);
 
 	let products = $derived(
 		catalogCategory === 'all'
-			? data.products
-			: data.products.filter((item: Product) => item.category === catalogCategory)
+			? catalogProducts
+			: catalogProducts.filter((item) => item.category === catalogCategory)
 	);
 	let activeMapping = $derived(
 		productSubcategories.find((mapping) => mapping.name === activeSubcategory) ??
@@ -106,6 +110,27 @@
 	let isAdding = $state(false);
 	let addToCartResetTimer: ReturnType<typeof setTimeout> | undefined;
 	const placeholderImage = 'images/attires/placeholder-shirt.png';
+
+	$effect(() => {
+		let active = true;
+		catalogLoading = true;
+		catalogError = false;
+		void data.catalog
+			.then((catalog: { products: Product[] }) => {
+				if (!active) return;
+				catalogProducts = catalog.products;
+				catalogLoading = false;
+			})
+			.catch((cause: unknown) => {
+				console.error('Unable to load the product catalog from Supabase.', cause);
+				if (!active) return;
+				catalogLoading = false;
+				catalogError = true;
+			});
+		return () => {
+			active = false;
+		};
+	});
 
 	function portal(node: HTMLElement) {
 		document.body.appendChild(node);
@@ -210,7 +235,7 @@
 		}
 		const previewRequest = `${catalogCategory}:${searchQuery}`;
 		if (lastPreviewRequest === previewRequest) return;
-		const productToPreview = data.products.find(
+		const productToPreview = catalogProducts.find(
 			(product) =>
 				product.category === catalogCategory && product.name.toLowerCase() === searchQuery
 		);
@@ -427,7 +452,33 @@
 	</div>
 	{/if}
 
-	{#if visibleProducts.length}
+	{#if catalogLoading}
+	<div class="product-grid grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4" role="status" aria-label="Loading products" aria-busy="true">
+		{#each productGridSkeletons as skeleton}
+			<article class="catalog-product-card flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-sky-200/80 bg-[#F4F9FF] p-5 text-[#0C2340] shadow-sm dark:border-white/10 dark:bg-[#162038] dark:text-slate-100" aria-hidden="true">
+				<div class="mb-3 flex items-center justify-between gap-2">
+					<span class="h-6 w-28 animate-pulse rounded-full bg-sky-200/70 motion-reduce:animate-none dark:bg-slate-700/80"></span>
+					<span class="h-3 w-16 animate-pulse rounded-full bg-sky-200/70 motion-reduce:animate-none dark:bg-slate-700/80"></span>
+				</div>
+				<div class="mb-4 h-[180px] w-full animate-pulse rounded-xl border border-sky-200/60 bg-sky-100/80 motion-reduce:animate-none dark:border-white/10 dark:bg-slate-800/85"></div>
+				<div class="flex flex-1 flex-col">
+					<span class="h-5 w-3/4 animate-pulse rounded bg-sky-200/70 motion-reduce:animate-none dark:bg-slate-700/80"></span>
+					<span class="mt-2 h-10 w-full animate-pulse rounded bg-sky-200/50 motion-reduce:animate-none dark:bg-slate-700/60"></span>
+					<div class="mt-auto flex items-center justify-between gap-3 border-t border-sky-200/70 pt-4 dark:border-white/10">
+						<span class="h-6 w-20 animate-pulse rounded bg-sky-200/70 motion-reduce:animate-none dark:bg-slate-700/80"></span>
+						<span class="h-9 w-20 animate-pulse rounded-lg bg-sky-200/70 motion-reduce:animate-none dark:bg-slate-700/80"></span>
+					</div>
+				</div>
+			</article>
+		{/each}
+	</div>
+	{:else if catalogError}
+		<div class="empty-catalog" role="alert">
+			<p class="empty-catalog-title">Catalog unavailable</p>
+			<p>The product catalog could not be loaded.</p>
+			<a href="/products" data-sveltekit-reload>Try again</a>
+		</div>
+	{:else if visibleProducts.length}
 	<div class="product-grid grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4">
 		{#each visibleProducts as product}
 			<article class="catalog-product-card group flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-sky-200/80 bg-[#F4F9FF] p-5 text-[#0C2340] shadow-sm transition duration-300 hover:-translate-y-1 hover:border-blue-500/40 hover:shadow-md dark:border-white/10 dark:bg-[#162038] dark:text-slate-100">
