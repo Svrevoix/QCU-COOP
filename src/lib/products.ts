@@ -15,6 +15,7 @@ export interface Product {
 	category: ProductCategory;
 	lowStock?: boolean;
 	stock?: number;
+	reorderLevel?: number;
 	featured?: boolean;
 	size?: string;
 }

@@ -41,7 +41,7 @@ export async function loadCustomerCatalog() {
 		const categoryName = row.category_id ? categoryMap.get(row.category_id) ?? 'School & Office' : 'School & Office';
 		const category = categoryFor(categoryName);
 		const price = row.selling_price === null ? undefined : Number(row.selling_price);
-		return { id: String(row.id), sku: row.sku, name: row.product_name, image: row.image_url || undefined, price, category, stock, size: row.size ?? undefined, lowStock: stock > 0 && stock <= Number(row.reorder_level ?? 0), featured: Boolean(row.featured), description: row.description ?? '', categoryName };
+		return { id: String(row.id), sku: row.sku, name: row.product_name, image: row.image_url || undefined, price, category, stock, reorderLevel: Number(row.reorder_level ?? 0), size: row.size ?? undefined, lowStock: stock > 0 && stock <= Number(row.reorder_level ?? 0), featured: Boolean(row.featured), description: row.description ?? '', categoryName };
 	}).filter((product) => Number.isFinite(product.price ?? 0));
 	return { products: mapped, categories: categoryRows.map((row) => ({ id: row.id, name: row.category_name, slug: categoryFor(row.category_name) })) };
 }

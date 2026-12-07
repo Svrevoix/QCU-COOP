@@ -193,7 +193,7 @@
 </div></section>
 		</div>
 		<footer class="sales-footer">
-			<span>© {new Date().getFullYear()} QCU Coop Store · Admin Portal</span>
+				<span>© {new Date().getFullYear()} QCU Coop Store · Cashier Portal</span>
 			<span>Member pricing and patronage benefits are subject to cooperative policy.</span>
 			<span><a href="/about">Privacy</a><a href="/about">Support</a></span>
 		</footer>
@@ -201,10 +201,6 @@
 </main>
 
 <style>
-	:global(html:has(.sales-content)) {
-		font-size: 17.5px;
-	}
-
 	.cashier-shell {
 		--navy: #07152d;
 		--ink: #172b4d;
@@ -213,7 +209,7 @@
 		min-height: 100vh;
 		background: #f7f8fa;
 		color: var(--ink);
-		font-family: 'Montserrat', sans-serif;
+		font-family: 'Plus Jakarta Sans', sans-serif;
 	}
 	.cashier-sidebar {
 		position: sticky;
@@ -244,21 +240,26 @@
 		margin-top: auto;
 	}
 	.cashier-content {
+		--cashier-page-padding: 1.5rem;
+		display: flex;
+		min-height: 100dvh;
+		flex-direction: column;
+		box-sizing: border-box;
 		width: 100%;
 		max-width: 100rem;
 		min-width: 0;
 		margin: 0 auto;
-		padding: 0 clamp(1rem, 2vw, 1.5rem);
+		padding: 0 var(--cashier-page-padding);
 	}
 	.sales-topbar {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		min-height: 3.7rem;
-		margin: 0 calc(clamp(1rem, 2vw, 1.5rem) * -1) 0.9rem;
+		margin: 0 calc(var(--cashier-page-padding) * -1) 0.9rem;
 		border-bottom: 1px solid #e5e9ef;
 		background: white;
-		padding: 0.45rem clamp(1rem, 2vw, 1.5rem);
+		padding: 0.75rem var(--cashier-page-padding);
 	}
 	.sales-topbar h1 {
 		margin: 0;
@@ -352,16 +353,17 @@
 	.sales-metrics {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 0.8rem;
-		margin: 1rem 0 1.15rem;
+		gap: 1rem;
+		margin: 1.5rem 0;
 	}
 	.sales-metrics article {
 		min-width: 0;
+		min-height: 132px;
 		border: 1px solid #e4e9ef;
 		border-radius: 0.7rem;
 		background: white;
 		box-shadow: 0 4px 14px rgba(32, 55, 88, 0.035);
-		padding: 0.95rem 1rem;
+		padding: 1.5rem;
 	}
 	.sales-metrics article > span {
 		display: block;
@@ -374,7 +376,7 @@
 		display: block;
 		margin: 0.3rem 0 0.16rem;
 		color: #131f35;
-		font-size: 1.15rem;
+		font-size: clamp(1.875rem, 2vw, 2.25rem);
 		font-weight: 900;
 	}
 	.sales-metrics small {
@@ -440,7 +442,7 @@
 	.sales-panels {
 		display: grid;
 		grid-template-columns: minmax(0, 2.18fr) minmax(14rem, 0.86fr);
-		gap: 0.8rem;
+		gap: 1.5rem;
 	}
 	.sales-panel {
 		min-width: 0;
@@ -449,7 +451,7 @@
 		border-radius: 0.8rem;
 		background: white;
 		box-shadow: 0 5px 17px rgba(32, 55, 88, 0.035);
-		padding: 1.1rem;
+		padding: 1.5rem;
 	}
 	.panel-heading {
 		display: flex;
@@ -460,7 +462,7 @@
 	.panel-heading h2 {
 		margin: 0;
 		color: #1b2b47;
-		font-size: 0.78rem;
+		font-size: 1.25rem;
 		font-weight: 900;
 	}
 	.panel-heading p {
@@ -608,12 +610,12 @@
 		justify-content: space-between;
 		gap: 1rem;
 		min-height: 2.8rem;
-		margin: 1rem calc(clamp(1rem, 2vw, 1.5rem) * -1) 0;
+		margin: auto calc(var(--cashier-page-padding) * -1) 0;
 		border-top: 1px solid #e5e9ef;
 		background: white;
-		padding: 0.5rem clamp(1rem, 2vw, 1.5rem);
+		padding: 1rem var(--cashier-page-padding);
 		color: #8490a1;
-		font-size: 0.54rem;
+		font-size: 0.75rem;
 	}
 	.sales-footer > span:last-child {
 		display: flex;
@@ -689,6 +691,11 @@
 		}
 		.sales-panel {
 			min-height: 23rem;
+		}
+	}
+	@media (min-width: 1024px) {
+		.cashier-content {
+			--cashier-page-padding: 2rem;
 		}
 	}
 	@media (max-width: 760px) {

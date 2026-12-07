@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { getContext } from 'svelte';
 	import AppearanceSelector from '$lib/components/AppearanceSelector.svelte';
-	import { addToCart, cartPieceCount } from '$lib/cart';
+	import { addToCart, cartPieceCount, initializeProductStocks, productStocks } from '$lib/cart';
 	import type { Product, ProductCategory } from '$lib/products';
 	import { handleImageError } from '$lib/imageFallback';
 
@@ -13,7 +13,12 @@
 	let openFaq = $state<number | null>(null);
 	let heroTiltX = $state(0);
 	let heroTiltY = $state(0);
+	let cartFeedback = $state('');
 	const requestLogoutConfirmation = getContext<() => void>('requestLogoutConfirmation');
+	const availableStock = (product: Product) => $productStocks[product.id] ?? product.stock;
+	$effect(() => {
+		initializeProductStocks(data.products as Product[]);
+	});
 
 	const categoryCatalog: { id: ProductCategory; label: string; icon: string }[] = [
 		{ id: 'supplies', label: 'School & Office', icon: 'pencil' },
@@ -58,7 +63,7 @@
 	const categoryHref = (category: ProductCategory) => `/shop?category=${category}`;
 	const loginHref = '/login?redirect=%2Fshop';
 	const productHref = (product: Product) =>
-		`/products?category=${product.category}&query=${encodeURIComponent(product.name)}`;
+		`/products?category=${product.category}&query=${encodeURIComponent(product.name)}&preview=1`;
 	const formatPrice = (price: number) =>
 		new Intl.NumberFormat('en-PH', {
 			style: 'currency',
@@ -67,22 +72,32 @@
 		}).format(price);
 
 	function addFeaturedProduct(product: Product) {
-		if (product.stock !== undefined && product.stock <= 0) return;
+		const stock = availableStock(product);
+		if (stock !== undefined && stock <= 0) {
+			cartFeedback = `${product.name} is currently out of stock.`;
+			return;
+		}
 		if (product.variants?.length || product.price === undefined) {
 			void goto(productHref(product));
 			return;
 		}
 
-		addToCart({
-			productId: product.id,
-			name: product.name,
-			image: product.image,
-			variant: product.size ?? 'One size',
-			sku: product.sku,
-			unitPrice: product.price,
-			quantity: 1,
-			category: product.category
-		});
+		try {
+			const result = addToCart({
+				productId: product.id,
+				name: product.name,
+				image: product.image,
+				variant: product.size ?? 'One size',
+				sku: product.sku,
+				unitPrice: product.price,
+				quantity: 1,
+				category: product.category,
+				stock
+			});
+			cartFeedback = result.message ?? `${result.added} item added to your cart.`;
+		} catch (cause) {
+			cartFeedback = cause instanceof Error ? cause.message : 'The product could not be added to your cart.';
+		}
 	}
 
 	function handleHeroArtPointerMove(event: PointerEvent) {
@@ -373,6 +388,7 @@
 		{#if featuredProducts.length}
 			<div class="product-grid">
 				{#each featuredProducts as product (product.id)}
+					{@const stock = availableStock(product)}
 					<article class="product-card">
 						<a
 							class="product-image"
@@ -398,9 +414,9 @@
 									{categories.find((category) => category.id === product.category)?.label ??
 										'QCU Coop'}
 								</span>
-								{#if product.stock !== undefined}
-									<span class:stock-out={product.stock <= 0} class="stock-indicator">
-										{product.stock <= 0 ? 'Unavailable' : `${product.stock} in stock`}
+								{#if stock !== undefined}
+									<span class:stock-out={stock <= 0} class="stock-indicator">
+										{stock <= 0 ? 'Unavailable' : `${stock} in stock`}
 									</span>
 								{/if}
 							</div>
@@ -416,7 +432,7 @@
 								>
 								{#if !isLoggedIn}
 									<a class="product-cta" href={loginHref}>Log in to shop</a>
-								{:else if product.stock !== undefined && product.stock <= 0}
+								{:else if stock !== undefined && stock <= 0}
 									<button class="product-cta" type="button" disabled>Out of stock</button>
 								{:else if product.variants?.length || product.price === undefined}
 									<a class="product-cta" href={productHref(product)}>Choose options</a>
@@ -432,6 +448,7 @@
 					</article>
 				{/each}
 			</div>
+			{#if cartFeedback}<p class="cart-feedback" role="status">{cartFeedback}</p>{/if}
 		{:else}
 			<div class="catalog-empty">
 				<p>No featured items are available right now.</p>
@@ -639,9 +656,9 @@
 
 	.landing-id {
 		border-radius: 999px;
-		background: #1d5cf0;
+		background: var(--landing-button);
 		padding: 0.45rem 0.7rem;
-		color: #fff;
+		color: var(--landing-button-ink);
 		font-size: 0.7rem;
 		font-weight: 800;
 		white-space: nowrap;
@@ -745,9 +762,9 @@
 		height: 1.15rem;
 		place-items: center;
 		border-radius: 999px;
-		background: #1d5cf0;
+		background: var(--landing-button);
 		padding: 0 0.15rem;
-		color: #fff;
+		color: var(--landing-button-ink);
 		font-size: 0.58rem;
 		font-weight: 850;
 	}
@@ -1526,6 +1543,17 @@
 		background: var(--landing-surface-alt);
 		color: var(--landing-muted);
 		cursor: not-allowed;
+	}
+
+	.cart-feedback {
+		margin: 1rem 0 0;
+		border: 1px solid var(--landing-line);
+		border-radius: 0.75rem;
+		background: var(--landing-surface);
+		padding: 0.75rem 1rem;
+		color: var(--landing-accent);
+		font-size: 0.82rem;
+		font-weight: 700;
 	}
 
 	.catalog-empty {

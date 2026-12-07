@@ -1,27 +1,16 @@
 <script lang="ts">
-	import { addToCart } from '$lib/cart';
+	import { addToCart, restoreProductStock } from '$lib/cart';
 	import { handleImageError } from '$lib/imageFallback';
-	import type { OrderStatus } from '$lib/orders';
-	import { generateQrDataUrl } from '$lib/qr';
+	import {
+		getLocalPurchaseOrders,
+		saveLocalPurchaseOrder,
+		type LocalPurchaseOrder,
+		type OrderStatus
+	} from '$lib/orders';
+	import { page } from '$app/state';
 
 	type OrderFilter = 'All orders' | OrderStatus;
-	type HistoryOrder = {
-		id: string;
-		qrReference: string;
-		date: string;
-		status: OrderStatus;
-		total: number;
-		items: Array<{
-			productId: string;
-			sku: string;
-			quantity: number;
-			unitPrice: number;
-			name: string;
-			variant: string;
-			image?: string;
-			category: string;
-		}>;
-	};
+	type HistoryOrder = LocalPurchaseOrder;
 
 	type PurchaseHistoryResult = {
 		orders: HistoryOrder[];
@@ -30,8 +19,30 @@
 	type PurchaseHistoryData = { history: Promise<PurchaseHistoryResult> };
 
 	let { data } = $props<{ data: PurchaseHistoryData }>();
+	const profileId = $derived(page.data.user?.profileId);
 	let historyResult = $state<PurchaseHistoryResult | null>(null);
 	let historyLoading = $state(true);
+
+	function mergeLocalOrders(result: PurchaseHistoryResult): PurchaseHistoryResult {
+		const localOrders = getLocalPurchaseOrders(profileId);
+		const localByDatabaseId = new Map(localOrders.map((order) => [order.dbId, order]));
+		const seenDatabaseIds = new Set<string>();
+		const serverOrders = result.orders.map((order) => {
+			const localOrder = localByDatabaseId.get(order.dbId);
+			if (!localOrder) return order;
+			seenDatabaseIds.add(localOrder.dbId);
+			return { ...localOrder, ...order, items: localOrder.items };
+		});
+		return {
+			...result,
+			historyError: result.historyError && localOrders.length ? null : result.historyError,
+			orders: [
+				...localOrders.filter((order) => !seenDatabaseIds.has(order.dbId)),
+				...serverOrders
+			]
+		};
+	}
+
 	$effect(() => {
 		let active = true;
 		historyLoading = true;
@@ -39,15 +50,18 @@
 		void data.history
 			.then((result: PurchaseHistoryResult) => {
 				if (!active) return;
-				historyResult = result;
+				historyResult = mergeLocalOrders(result);
 				historyLoading = false;
 			})
 			.catch((cause: unknown) => {
 				console.error('Unable to resolve purchase history from Supabase.', cause);
 				if (!active) return;
+				const localOrders = getLocalPurchaseOrders(profileId);
 				historyResult = {
-					orders: [],
-					historyError: 'Purchase history is temporarily unavailable. Check your connection and try again.'
+					orders: localOrders,
+					historyError: localOrders.length
+						? null
+						: 'Purchase history is temporarily unavailable. Check your connection and try again.'
 				};
 				historyLoading = false;
 			});
@@ -61,38 +75,14 @@
 	let selectedLineKeys = $state<string[]>([]);
 	let reorderQuantities = $state<Record<string, number>>({});
 	let reorderNotice = $state('');
-	let qrOrder = $state<HistoryOrder | null>(null);
-	let qrCodeUrl = $state('');
-	let qrError = $state('');
+	let dialogOrder = $state<HistoryOrder | null>(null);
+	let dialogMode = $state<'pickup-pass' | 'receipt'>('pickup-pass');
+	let cancellingOrderId = $state('');
+	let cancellationError = $state('');
+	let cancelErrorOrderId = $state('');
 
 	const orders = $derived(historyResult?.orders ?? []);
 	const filteredOrders = $derived(orders.filter((order) => activeFilter === 'All orders' || order.status === activeFilter));
-	const qrPayload = $derived(qrOrder
-		? `QCU-COOP|${qrOrder.qrReference}|TOTAL:${qrOrder.total.toFixed(2)}|ITEMS:${qrOrder.items.reduce((sum, item) => sum + item.quantity, 0)}`
-		: '');
-	$effect(() => {
-		if (!qrPayload) {
-			qrCodeUrl = '';
-			qrError = '';
-			return;
-		}
-
-		let active = true;
-		qrCodeUrl = '';
-		qrError = '';
-		void generateQrDataUrl(qrPayload, 240)
-			.then((url) => {
-				if (active) qrCodeUrl = url;
-			})
-			.catch((cause: unknown) => {
-				console.error('Could not generate the purchase-history QR code locally.', cause);
-				if (active) qrError = 'The pickup QR code could not be generated. Please try again.';
-			});
-
-		return () => {
-			active = false;
-		};
-	});
 	const selectedLines = $derived(
 		orders.flatMap((order) => order.items
 			.filter((item) => selectedLineKeys.includes(lineKey(order.id, item.productId, item.sku)))
@@ -109,16 +99,57 @@
 		return new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2 }).format(value);
 	}
 
+	function formatOrderDate(value: string) {
+		return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+			.format(new Date(`${value.slice(0, 10)}T12:00:00`));
+	}
+
 	function imageSource(source: string) {
 		return /^https?:\/\//i.test(source) || source.startsWith('/') ? source : `/${source}`;
 	}
 
-	function canShowQr(order: HistoryOrder) {
-		return order.status === 'Pending confirmation' || order.status === 'Ready for pickup';
+	function openPickupPass(order: HistoryOrder) {
+		dialogOrder = order;
+		dialogMode = 'pickup-pass';
+		cancellationError = '';
 	}
 
-	function openOrderQr(order: HistoryOrder) {
-		if (canShowQr(order)) qrOrder = order;
+	function openReceipt(order: HistoryOrder) {
+		dialogOrder = order;
+		dialogMode = 'receipt';
+		cancellationError = '';
+	}
+
+	async function cancelOrder(order: HistoryOrder) {
+		if (cancellingOrderId) return;
+		cancellingOrderId = order.id;
+		cancellationError = '';
+		cancelErrorOrderId = '';
+		try {
+			const response = await fetch(`/api/qr-orders/${encodeURIComponent(order.dbId)}/cancel`, { method: 'POST' });
+			const result = await response.json() as { message?: string };
+			if (!response.ok) throw new Error(result.message || 'The order could not be cancelled. Please try again.');
+			if (historyResult) {
+				historyResult = {
+					...historyResult,
+					orders: historyResult.orders.map((item) => item.dbId === order.dbId ? { ...item, status: 'Cancelled' } : item)
+				};
+			}
+			const localOrder = getLocalPurchaseOrders(profileId).find((item) => item.dbId === order.dbId);
+			if (localOrder && profileId) {
+				if (localOrder.stockReserved) restoreProductStock(localOrder.items);
+				saveLocalPurchaseOrder(profileId, {
+					...localOrder,
+					status: 'Cancelled',
+					stockReserved: false
+				});
+			}
+		} catch (cause) {
+			cancellationError = cause instanceof Error ? cause.message : 'The order could not be cancelled. Please try again.';
+			cancelErrorOrderId = order.id;
+		} finally {
+			cancellingOrderId = '';
+		}
 	}
 
 	function getOrderTotal(order: HistoryOrder) {
@@ -173,14 +204,28 @@
 	}
 
 	function reorderSelected() {
-		for (const item of selectedLines) addToCart(item);
-		reorderNotice = `${selectedPieces} item${selectedPieces === 1 ? '' : 's'} added to your cart.`;
+		let addedPieces = 0;
+		const stockMessages: string[] = [];
+		for (const item of selectedLines) {
+			try {
+				const result = addToCart(item);
+				addedPieces += result.added;
+				if (result.message) stockMessages.push(result.message);
+			} catch (cause) {
+				stockMessages.push(
+					cause instanceof Error ? cause.message : `${item.name} could not be reordered.`
+				);
+			}
+		}
+		reorderNotice = addedPieces
+			? `${addedPieces} item${addedPieces === 1 ? '' : 's'} added to your cart.${stockMessages.length ? ` ${stockMessages.join(' ')}` : ''}`
+			: stockMessages.join(' ') || 'No items could be added to your cart.';
 		selectedLineKeys = [];
 	}
 </script>
 
 <svelte:window onkeydown={(event) => {
-	if (event.key === 'Escape') qrOrder = null;
+	if (event.key === 'Escape') dialogOrder = null;
 }} />
 
 <svelte:head>
@@ -190,11 +235,11 @@
 
 <main class="history-page h-screen flex flex-col overflow-hidden bg-[#EAF2FC] dark:bg-[#0B1120]">
 	<header class="history-toolbar">
-		<a class="back-button" href="/" aria-label="Back to home">
-			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6" /></svg>
-		</a>
-		<div class="toolbar-title"><h1>Purchase history</h1><p>{historyLoading ? 'Loading orders' : `${orders.length} ${orders.length === 1 ? 'ORDER' : 'ORDERS'}`} <span>·</span> QCU COOP</p></div>
-		<a class="shop-link rounded-xl border border-sky-300/80 bg-gradient-to-r from-sky-100 to-blue-100 text-[#0C2340] transition-all hover:border-transparent hover:from-blue-600 hover:to-sky-500 hover:text-white dark:border-sky-400/25 dark:from-slate-800/90 dark:to-blue-950/80 dark:text-sky-100" href="/shop">Shop</a>
+		<div class="toolbar-title">
+			<p class="orders-badge">{historyLoading ? '—' : orders.length} ORDERS · QCU COOP</p>
+			<h1>Purchase <span>history</span></h1>
+		</div>
+		<a class="shop-link" href="/shop">← Continue shopping</a>
 	</header>
 
 	<div class="history-content flex-1 overflow-y-auto">
@@ -246,17 +291,32 @@
 				{#each filteredOrders as order (order.id)}
 					<section class="order-block rounded-2xl border border-sky-200/70 bg-[#F4F9FF] p-5 dark:border-white/10 dark:bg-[#162038] sm:p-6" aria-labelledby={`order-${order.id}`}>
 						<header class="order-header">
-							<div class="order-meta"><p>Order <strong id={`order-${order.id}`}>{order.id}</strong><span>·</span>{new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).format(new Date(`${order.date}T12:00:00`))}</p><h2>Items</h2></div>
+							<label class="order-select" aria-label={`Select all items in order ${order.id}`}>
+								<input type="checkbox" checked={orderSelectionState(order.id, order.items).allSelected} onchange={() => toggleOrder(order.id, order.items)} />
+								<span aria-hidden="true"></span>
+							</label>
+							<div class="order-meta">
+								<h2 id={`order-${order.id}`}>{order.qrReference}</h2>
+								<p>{formatOrderDate(order.date)} · {order.items.map((item) => `${item.quantity}x ${displayItemName(item.name)}`).join(', ')}</p>
+							</div>
 							<div class="order-actions">
-								<span class="order-count">{order.items.length} item{order.items.length === 1 ? '' : 's'} · {order.items.reduce((sum, item) => sum + item.quantity, 0)} pcs</span>
-								<div class="order-total"><span>Order total</span><strong>{formatPrice(getOrderTotal(order))}</strong></div>
 								<span class="status-badge" class:claimed={order.status === 'Claimed' || order.status === 'Delivered'} class:ready={order.status === 'Ready for pickup'} class:pending={order.status === 'Pending confirmation'} class:cancelled={order.status === 'Cancelled'}>{order.status}</span>
-								{#if canShowQr(order)}
-									<button type="button" class="select-order qr-order-button" onclick={() => openOrderQr(order)}>View pickup QR</button>
+								<strong class="order-total">{formatPrice(getOrderTotal(order))}</strong>
+								{#if order.status === 'Ready for pickup'}
+									<button type="button" class="pickup-pass-button" onclick={() => openPickupPass(order)}>
+										<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v2a2.5 2.5 0 0 0 0 5v2a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-2a2.5 2.5 0 0 0 0-5v-2Z"/><path stroke-linecap="round" stroke-dasharray="1 3" d="M9 8v8m6-8v8"/></svg>
+										Pickup pass
+									</button>
+									<button type="button" class="receipt-action" onclick={() => openReceipt(order)}>Receipt</button>
+									<button type="button" class="cancel-order-button" onclick={() => cancelOrder(order)} disabled={cancellingOrderId === order.id}>{cancellingOrderId === order.id ? 'Cancelling…' : 'Cancel order'}</button>
+								{:else}
+									<button type="button" class="receipt-action" onclick={() => openReceipt(order)}>Receipt</button>
 								{/if}
-								<button type="button" class="select-order rounded-xl border border-sky-300/80 bg-gradient-to-r from-sky-100 to-blue-100 text-[#0C2340] transition-all hover:border-transparent hover:from-blue-600 hover:to-sky-500 hover:text-white dark:border-sky-400/25 dark:from-slate-800/90 dark:to-blue-950/80 dark:text-sky-100" onclick={() => toggleOrder(order.id, order.items)}>{orderSelectionState(order.id, order.items).allSelected ? 'Deselect all' : 'Select all'}</button>
 							</div>
 						</header>
+						{#if cancellationError && cancelErrorOrderId === order.id}
+							<p class="cancellation-error" role="alert">{cancellationError}</p>
+						{/if}
 
 						<div class="order-items">
 							{#each order.items as item (item.productId + item.sku)}
@@ -284,9 +344,9 @@
 				{/each}
 			</div>
 		{:else if historyResult?.historyError}
-			<section class="empty-history" role="alert"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" /></svg></span><h2>History is temporarily unavailable</h2><p>{historyResult.historyError}</p>			<a href="/orders" data-sveltekit-reload>Try again</a></section>
+			<section class="empty-history" role="alert"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" /></svg></span><h2>History is temporarily unavailable</h2><p>{historyResult.historyError}</p><a href="/orders" data-sveltekit-reload>Try again</a></section>
 		{:else}
-			<section class="empty-history"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" /></svg></span><h2>No {activeFilter === 'All orders' ? 'orders yet' : activeFilter.toLowerCase() + ' orders'}</h2><p>Your order history will appear here.</p><a href="/shop">Browse the shop</a></section>
+			<section class="empty-history"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" /></svg></span><h2>{activeFilter === 'All orders' ? 'No orders yet' : `No ${activeFilter.toLowerCase()} orders`}</h2><p>Your order history will appear here.</p><a href="/shop">Browse products</a></section>
 		{/if}
 	</div>
 
@@ -301,23 +361,38 @@
 	</footer>
 </main>
 
-{#if qrOrder}
+{#if dialogOrder}
 	<div class="qr-overlay" role="presentation" onclick={(event) => {
-		if (event.target === event.currentTarget) qrOrder = null;
+		if (event.target === event.currentTarget) dialogOrder = null;
 	}}>
 		<div class="qr-modal" role="dialog" aria-modal="true" aria-labelledby="pickup-qr-title">
-			<button type="button" class="qr-close" aria-label="Close pickup QR" onclick={() => (qrOrder = null)}>×</button>
-			<p class="qr-eyebrow">Pickup QR</p>
-			<h2 id="pickup-qr-title">{qrOrder.id}</h2>
-			<p class="qr-instructions">Show this code to the cashier to find your pending order.</p>
-			{#if qrCodeUrl}
-				<img class="history-qr-code" src={qrCodeUrl} alt={`Pickup QR code for order ${qrOrder.id}`} />
-			{:else if qrError}
-				<p class="qr-instructions" role="alert">{qrError}</p>
+			<button type="button" class="qr-close" aria-label="Close order details" onclick={() => (dialogOrder = null)}>×</button>
+			{#if dialogMode === 'pickup-pass'}
+				<p class="qr-eyebrow">Click &amp; collect pass</p>
+				<h2 id="pickup-qr-title">{dialogOrder.id}</h2>
+				<div class="pass-customer">
+					<strong>{[page.data.user?.firstName, page.data.user?.lastName].filter(Boolean).join(' ') || 'QCU Coop Customer'}</strong>
+					<span>ID: {page.data.user?.id ?? 'Not available'}</span>
+				</div>
+				<p class="pass-warning">For your security, the order QR code is shown only once, right after you place the order. Give the cashier your order reference to claim this order.</p>
+				<dl class="pass-summary">
+					<div><dt>Order</dt><dd>{dialogOrder.qrReference}</dd></div>
+					<div><dt>Amount to pay</dt><dd>{formatPrice(getOrderTotal(dialogOrder))} · cash on pickup</dd></div>
+					<div><dt>Pickup</dt><dd>Bautista Building Basement, Counter 1</dd></div>
+				</dl>
+				<button type="button" class="receipt-button" onclick={() => (dialogMode = 'receipt')}>View purchase history</button>
 			{:else}
-				<p class="qr-instructions" role="status">Preparing your pickup QR code…</p>
+				<p class="qr-eyebrow">Purchase receipt</p>
+				<h2 id="pickup-qr-title">{dialogOrder.id}</h2>
+				<p class="qr-instructions">{formatOrderDate(dialogOrder.date)} · {dialogOrder.status}</p>
+				<div class="receipt-lines">
+					{#each dialogOrder.items as item (item.productId + item.sku)}
+						<div><span>{item.quantity}x {displayItemName(item.name)}</span><strong>{formatPrice(item.unitPrice * item.quantity)}</strong></div>
+					{/each}
+				</div>
+				<div class="qr-total"><span>Order total</span><strong>{formatPrice(getOrderTotal(dialogOrder))}</strong></div>
+				<button type="button" class="receipt-button" onclick={() => (dialogOrder = null)}>Done</button>
 			{/if}
-			<div class="qr-total"><span>Order total</span><strong>{formatPrice(qrOrder.total)}</strong></div>
 		</div>
 	</div>
 {/if}
@@ -326,12 +401,9 @@
 	:global(body) { margin: 0; background: #0b1120; color: #f4f8ff; font-family: 'Montserrat', sans-serif; }
 	.history-page { --history-skeleton-base: rgba(148, 163, 184, .12); --history-skeleton-highlight: rgba(148, 163, 184, .22); display: flex; height: 100vh; height: 100dvh; flex-direction: column; overflow: hidden; background: #0b1120; color: #f4f8ff; }
 	.history-toolbar { display: flex; min-height: 5rem; flex-shrink: 0; align-items: center; gap: 1rem; border-bottom: 1px solid #1d385c; padding: .8rem clamp(1rem, 4vw, 3.75rem); }
-	.back-button { display: grid; width: 2.75rem; height: 2.75rem; flex: 0 0 auto; place-items: center; border-radius: .7rem; background: #172f50; color: #eaf2ff; }
-	.back-button svg { width: 1.25rem; height: 1.25rem; }
 	.toolbar-title { min-width: 0; }
 	.toolbar-title h1 { margin: 0; color: #fff; font-size: 1.15rem; font-weight: 800; }
 	.toolbar-title p { margin: .2rem 0 0; color: #83a3cf; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; }
-	.toolbar-title p span { padding: 0 .3rem; }
 	.shop-link { margin-left: auto; padding: .65rem .9rem; font-size: .76rem; font-weight: 700; text-decoration: none; }
 	.history-content { width: min(100% - 2rem, 65rem); min-height: 0; flex: 1 1 0%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin: 0 auto; padding: 1.25rem 0 2rem; }
 	.history-skeleton-card { overflow: hidden; border: 1px solid #1d385c; border-radius: 1rem; background: #162038; padding: 1.25rem; }
@@ -363,27 +435,19 @@
 	.order-block { min-width: 0; }
 	.order-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; border-bottom: 1px solid #1d385c; padding: .2rem 0 1rem; }
 	.order-meta p { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 1.2rem; color: #8eadd4; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; }
-	.order-meta p strong { color: #d8e7fb; }
 	.order-meta h2 { margin: 0; color: #fff; font-size: 1.3rem; font-weight: 800; }
 	.order-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .65rem; }
-	.order-count { color: #83a3cf; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .68rem; text-transform: uppercase; }
-	.order-total { display: grid; gap: .15rem; justify-items: end; }
-	.order-total span { color: #83a3cf; font-size: .61rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-	.order-total strong { color: #f3f7ff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9rem; white-space: nowrap; }
+	.order-total { display: inline-block; color: #f3f7ff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9rem; font-weight: 800; white-space: nowrap; }
 	.status-badge { border-radius: .55rem; padding: .42rem .72rem; font-size: .65rem; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; }
 	.status-badge.claimed { background: #073d3b; color: #39d99a; }
 	.status-badge.ready { background: #3e3212; color: #f4c85b; }
 	.status-badge.cancelled { background: #45202c; color: #ff8d9c; }
-	.select-order { padding: .65rem .9rem; font: inherit; font-size: .74rem; font-weight: 800; cursor: pointer; }
-	.qr-order-button { border-color: #155bd8; background: #155bd8; color: #fff; }
-	.qr-order-button:hover { background: #0d4fc7; }
 	.qr-overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 1rem; background: rgba(3, 18, 42, .72); backdrop-filter: blur(4px); }
 	.qr-modal { position: relative; display: grid; width: min(100%, 24rem); justify-items: center; box-sizing: border-box; border-radius: 1rem; background: #fff; padding: 2rem; color: #10294b; text-align: center; box-shadow: 0 24px 70px rgba(3, 18, 42, .35); }
 	.qr-close { position: absolute; top: .8rem; right: .8rem; display: grid; width: 2rem; height: 2rem; place-items: center; border: 0; border-radius: 50%; background: #edf3fa; color: #345477; font-size: 1.3rem; cursor: pointer; }
 	.qr-eyebrow { margin: .2rem 0 0; color: #155bd8; font-size: .68rem; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; }
 	.qr-modal h2 { max-width: 100%; margin: .45rem 0 0; overflow-wrap: anywhere; font-size: 1.15rem; }
 	.qr-instructions { margin: .5rem 0 1rem; color: #617895; font-size: .76rem; line-height: 1.5; }
-	.history-qr-code { display: block; width: min(100%, 15rem); aspect-ratio: 1; border: .65rem solid #f4f7fb; border-radius: .5rem; box-sizing: border-box; image-rendering: pixelated; }
 	.qr-total { display: flex; width: 100%; justify-content: space-between; gap: 1rem; margin-top: 1rem; border-top: 1px solid #d9e0ea; padding-top: .9rem; color: #617895; font-size: .75rem; font-weight: 700; }
 	.qr-total strong { color: #10294b; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .95rem; }
 	.order-items { display: grid; }
@@ -460,7 +524,6 @@
 		.item-info h3 { font-size: .82rem; }
 		.quantity-control { grid-column: 3; }
 		.item-price { grid-column: 3; grid-row: 3; justify-items: start; text-align: left; }
-		.order-count { width: 100%; }
 		.status-badge { margin-right: auto; }
 		.qr-modal { padding: 1.5rem; }
 		.reorder-inner { width: min(100% - 1.25rem, 68rem); }
@@ -497,4 +560,96 @@
 	:global(html:not([data-theme='dark']) .selection-summary span) { color: #7890b6; }
 	:global(html:not([data-theme='dark']) .reorder-notice) { color: #168251; }
 	:global(html:not([data-theme='dark']) .reorder-button:disabled) { background: #d4deeb; color: #7588a3; }
+	:global(html[data-appearance='qcu-navy-gold']) .history-page { background: var(--bg-gradient); color: #f1f5f9; }
+	:global(html[data-appearance='qcu-navy-gold']) .history-toolbar { min-height: 7rem; border-color: rgba(252, 211, 77, .16); background: transparent; padding-inline: clamp(1rem, 5vw, 5rem); }
+	:global(html[data-appearance='qcu-navy-gold']) .toolbar-title h1 { color: #f8fafc; font-size: clamp(1.8rem, 4vw, 2.75rem); font-weight: 900; letter-spacing: -.05em; }
+	:global(html[data-appearance='qcu-navy-gold']) .toolbar-title h1 span { color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .toolbar-title .orders-badge { width: fit-content; margin: 0 0 .45rem; border: 1px solid rgba(252, 211, 77, .55); border-radius: 999px; padding: .32rem .72rem; color: #f4c95d; font-family: inherit; font-size: .64rem; font-weight: 900; letter-spacing: .13em; }
+	:global(html[data-appearance='qcu-navy-gold']) .shop-link { border: 1px solid rgba(252, 211, 77, .42); border-radius: 999px; background: transparent; padding: .65rem 1rem; color: #f5d477; }
+	:global(html[data-appearance='qcu-navy-gold']) .shop-link:hover { background: rgba(252, 211, 77, .12); }
+	:global(html[data-appearance='qcu-navy-gold']) .history-content { width: min(100% - 3rem, 78rem); padding-top: 1.5rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .filter-tabs { gap: .6rem; margin-bottom: 1.4rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .filter-tabs button:not(.active) { border-color: rgba(252, 211, 77, .26); background: rgba(22, 35, 62, .72); color: #cbd5e1; }
+	:global(html[data-appearance='qcu-navy-gold']) .filter-tabs button.active,
+	:global(html[data-appearance='qcu-navy-gold']) .filter-tabs button.active:hover { border-color: #e5b64f; background: #e5b64f !important; background-image: none !important; color: #111827 !important; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-block { border-color: rgba(252, 211, 77, .18); background: #16233e; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-header { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; align-items: center; gap: .9rem; border-color: rgba(252, 211, 77, .16); }
+	:global(html[data-appearance='qcu-navy-gold']) .order-select { display: grid; width: 1.25rem; height: 2rem; place-items: center; cursor: pointer; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-select input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-select span { width: 1.1rem; height: 1.1rem; border: 1px solid rgba(252, 211, 77, .52); border-radius: .3rem; background: #101b33; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-select input:checked + span { border-color: #e5b64f; background: #e5b64f; box-shadow: inset 0 0 0 3px #16233e; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-select input:focus-visible + span { outline: 2px solid #f4c95d; outline-offset: 2px; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-meta { min-width: 0; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-meta h2 { overflow-wrap: anywhere; color: #f8fafc; font-size: 1.05rem; font-weight: 900; letter-spacing: .015em; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-meta p { display: block; margin: .35rem 0 0; color: #aab8cf; font-family: inherit; font-size: .75rem; line-height: 1.5; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-actions { max-width: 35rem; align-items: center; gap: .5rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .status-badge { border: 1px solid rgba(252, 211, 77, .55); border-radius: 999px; background: rgba(245, 158, 11, .08); padding: .43rem .75rem; color: #f5d477; font-size: .66rem; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+	:global(html[data-appearance='qcu-navy-gold']) .status-badge.claimed,
+	:global(html[data-appearance='qcu-navy-gold']) .status-badge.ready,
+	:global(html[data-appearance='qcu-navy-gold']) .status-badge.cancelled,
+	:global(html[data-appearance='qcu-navy-gold']) .status-badge.pending { border-color: rgba(252, 211, 77, .55); background: rgba(245, 158, 11, .08); color: #f5d477; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-total { color: #f8fafc; font-family: inherit; font-size: 1rem; font-weight: 900; white-space: nowrap; }
+	:global(html[data-appearance='qcu-navy-gold']) .pickup-pass-button,
+	:global(html[data-appearance='qcu-navy-gold']) .receipt-action,
+	:global(html[data-appearance='qcu-navy-gold']) .cancel-order-button { display: inline-flex; min-height: 2.35rem; align-items: center; justify-content: center; gap: .35rem; border: 1px solid rgba(252, 211, 77, .34); border-radius: 999px; padding: .48rem .75rem; font: inherit; font-size: .69rem; font-weight: 800; cursor: pointer; white-space: nowrap; }
+	:global(html[data-appearance='qcu-navy-gold']) .pickup-pass-button { border-color: transparent; background: var(--accent-gradient); color: #111827; }
+	:global(html[data-appearance='qcu-navy-gold']) .pickup-pass-button svg { width: 1rem; height: 1rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .receipt-action { background: rgba(15, 23, 42, .3); color: #f5d477; }
+	:global(html[data-appearance='qcu-navy-gold']) .cancel-order-button { border-color: rgba(248, 113, 113, .32); background: rgba(127, 29, 29, .14); color: #fecaca; }
+	:global(html[data-appearance='qcu-navy-gold']) .cancel-order-button:disabled { opacity: .6; cursor: wait; }
+	:global(html[data-appearance='qcu-navy-gold']) .cancellation-error { margin: .7rem 0 0 2.15rem; color: #fecaca; font-size: .75rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-item { border-color: rgba(252, 211, 77, .12); }
+	:global(html[data-appearance='qcu-navy-gold']) .item-checkbox span { border-color: rgba(252, 211, 77, .42); background: #101b33; }
+	:global(html[data-appearance='qcu-navy-gold']) .item-checkbox input:checked + span { border-color: #e5b64f; background: #e5b64f; box-shadow: inset 0 0 0 3px #16233e; }
+	:global(html[data-appearance='qcu-navy-gold']) .item-checkbox input:focus-visible + span { outline-color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .quantity-control { border: 1px solid rgba(252, 211, 77, .16); background: #101b33; }
+	:global(html[data-appearance='qcu-navy-gold']) .quantity-control button { color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .quantity-control button:hover { background: rgba(252, 211, 77, .1); }
+	:global(html[data-appearance='qcu-navy-gold']) .quantity-control span { border-color: rgba(252, 211, 77, .16); }
+	:global(html[data-appearance='qcu-navy-gold']) .empty-history { min-height: 17rem; align-content: center; margin: 1rem 0; border: 1px solid rgba(252, 211, 77, .14); border-radius: 1.4rem; background: rgba(22, 35, 62, .72); }
+	:global(html[data-appearance='qcu-navy-gold']) .empty-icon { border-color: rgba(252, 211, 77, .28); background: #101b33; color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .empty-history h2 { color: #f8fafc; font-size: 1.2rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .empty-history p { color: #aab8cf; }
+	:global(html[data-appearance='qcu-navy-gold']) .empty-history a { display: inline-flex; border-radius: 999px; background: var(--accent-gradient); padding: .72rem 1.05rem; color: #111827; font-size: .76rem; font-weight: 900; text-decoration: none; }
+	:global(html[data-appearance='qcu-navy-gold']) .reorder-bar { border-color: rgba(252, 211, 77, .2); background: rgba(16, 27, 51, .96); }
+	:global(html[data-appearance='qcu-navy-gold']) .selection-summary span { color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .selection-summary strong { color: #f8fafc; }
+	:global(html[data-appearance='qcu-navy-gold']) .selection-summary small { color: #aab8cf; }
+	:global(html[data-appearance='qcu-navy-gold']) .reorder-button { min-height: 2.8rem; border-radius: 999px; background: var(--accent-gradient); color: #111827; }
+	:global(html[data-appearance='qcu-navy-gold']) .reorder-button:disabled { background-image: none !important; background-color: #29364e !important; color: #8290a7 !important; }
+	:global(html[data-appearance='qcu-navy-gold']) .qr-modal { border: 1px solid rgba(252, 211, 77, .3); border-radius: 1.35rem; background: #16233e; color: #f8fafc; text-align: left; }
+	:global(html[data-appearance='qcu-navy-gold']) .qr-eyebrow { color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .qr-modal h2 { color: #f8fafc; }
+	:global(html[data-appearance='qcu-navy-gold']) .qr-instructions { color: #aab8cf; }
+	:global(html[data-appearance='qcu-navy-gold']) .qr-close { background: #101b33; color: #f5d477; }
+	:global(html[data-appearance='qcu-navy-gold']) .pass-customer { display: grid; gap: .2rem; width: 100%; margin: .6rem 0 1rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .pass-customer strong { color: #f8fafc; font-size: 1rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .pass-customer span { color: #aab8cf; font-size: .76rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .pass-warning { width: 100%; box-sizing: border-box; margin: 0 0 1rem; border: 1px solid rgba(252, 211, 77, .58); border-radius: .9rem; background: rgba(245, 158, 11, .08); padding: .8rem; color: #f8e6b0; font-size: .76rem; line-height: 1.55; text-align: left; }
+	:global(html[data-appearance='qcu-navy-gold']) .pass-summary { display: grid; width: 100%; gap: .75rem; margin: 0; }
+	:global(html[data-appearance='qcu-navy-gold']) .pass-summary div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: .6rem; border-bottom: 1px solid rgba(252, 211, 77, .12); padding-bottom: .65rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .pass-summary dt { color: #aab8cf; font-size: .74rem; font-weight: 700; }
+	:global(html[data-appearance='qcu-navy-gold']) .pass-summary dd { margin: 0; color: #f8fafc; font-size: .76rem; font-weight: 800; overflow-wrap: anywhere; }
+	:global(html[data-appearance='qcu-navy-gold']) .receipt-lines { display: grid; width: 100%; gap: .5rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .receipt-lines div { display: flex; justify-content: space-between; gap: .75rem; border-bottom: 1px solid rgba(252, 211, 77, .12); padding: .55rem 0; color: #e2e8f0; font-size: .76rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .receipt-lines strong { color: #f8fafc; white-space: nowrap; }
+	:global(html[data-appearance='qcu-navy-gold']) .qr-total { border-color: rgba(252, 211, 77, .2); color: #aab8cf; }
+	:global(html[data-appearance='qcu-navy-gold']) .qr-total strong { color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .receipt-button { display: inline-flex; min-height: 2.75rem; align-items: center; justify-content: center; width: 100%; margin-top: 1rem; border: 0; border-radius: 999px; background: var(--accent-gradient); color: #111827; font: inherit; font-size: .8rem; font-weight: 900; cursor: pointer; }
+	@media (max-width: 760px) {
+		:global(html[data-appearance='qcu-navy-gold']) .order-header { grid-template-columns: 1.1rem minmax(0, 1fr); }
+		:global(html[data-appearance='qcu-navy-gold']) .order-actions { grid-column: 2; justify-content: flex-start; }
+	}
+	@media (max-width: 480px) {
+		:global(html[data-appearance='qcu-navy-gold']) .history-content { width: min(100% - 1.25rem, 78rem); }
+		:global(html[data-appearance='qcu-navy-gold']) .history-toolbar { min-height: 6rem; gap: .6rem; padding-inline: .75rem; }
+		:global(html[data-appearance='qcu-navy-gold']) .toolbar-title h1 { font-size: 1.5rem; }
+		:global(html[data-appearance='qcu-navy-gold']) .toolbar-title .orders-badge { font-size: .55rem; }
+		:global(html[data-appearance='qcu-navy-gold']) .shop-link { padding: .48rem .62rem; font-size: .62rem; }
+		:global(html[data-appearance='qcu-navy-gold']) .order-actions { flex-wrap: wrap; }
+		:global(html[data-appearance='qcu-navy-gold']) .pickup-pass-button,
+		:global(html[data-appearance='qcu-navy-gold']) .receipt-action,
+		:global(html[data-appearance='qcu-navy-gold']) .cancel-order-button { min-height: 2.15rem; padding: .42rem .6rem; font-size: .63rem; }
+		:global(html[data-appearance='qcu-navy-gold']) .pass-summary div { grid-template-columns: 5.5rem minmax(0, 1fr); }
+	}
 </style>

@@ -144,8 +144,8 @@
 	:global(.cashier-layout.collapsed .cashier-sidebar),
 	:global(.cashier-shell.collapsed .cashier-sidebar),
 	:global(.register-shell.collapsed .register-sidebar) {
-		width: 4.5rem;
-		flex: 0 0 4.5rem;
+		width: 5rem;
+		flex: 0 0 5rem;
 		padding: 0.65rem;
 	}
 	:global(.cashier-layout.collapsed .cashier-sidebar .sidebar-label),

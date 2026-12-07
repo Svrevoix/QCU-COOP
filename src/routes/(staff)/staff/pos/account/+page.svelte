@@ -150,6 +150,11 @@
 				<PasswordChange />
 			</div>
 		</section>
+		<footer class="cashier-footer account-footer">
+			<span>© {new Date().getFullYear()} QCU Coop Store · Cashier Portal</span>
+			<span>Member pricing and patronage benefits are subject to cooperative policy.</span>
+			<span><a href="/about">Privacy</a><a href="/about">Support</a></span>
+		</footer>
 	</section>
 </main>
 
@@ -162,7 +167,7 @@
 		min-height: 100vh;
 		background: #f3f6fa;
 		color: var(--ink);
-		font-family: 'Montserrat', sans-serif;
+		font-family: 'Plus Jakarta Sans', sans-serif;
 	}
 	.cashier-sidebar {
 		position: sticky;
@@ -193,10 +198,14 @@
 		margin-top: auto;
 	}
 	.cashier-content {
+		display: flex;
+		min-height: 100dvh;
+		flex-direction: column;
+		box-sizing: border-box;
 		width: min(100%, 100rem);
 		min-width: 0;
 		margin: 0 auto;
-		padding: 2.25rem clamp(1rem, 3vw, 3rem) 3rem;
+		padding: 1.5rem;
 	}
 	.cashier-mobile-topbar {
 		display: none;
@@ -227,7 +236,8 @@
 	}
 	.account-panel {
 		width: 100%;
-		max-width: 38rem;
+		max-width: 64rem;
+		align-self: center;
 		border: 1px solid var(--line);
 		border-radius: 0.75rem;
 		background: white;
@@ -241,14 +251,15 @@
 		font-weight: 900;
 	}
 	.avatar-picker {
-		display: flex;
-		flex-direction: column;
+		display: grid;
+		grid-template-columns: 6rem minmax(0, 1fr);
 		align-items: center;
-		gap: 0.35rem;
-		padding: 1.75rem 0;
+		column-gap: 1.5rem;
+		padding: 1.5rem 0;
 	}
 	.avatar-frame {
 		position: relative;
+		grid-row: span 2;
 		flex: 0 0 6rem;
 		aspect-ratio: 1;
 		width: 6rem;
@@ -314,27 +325,33 @@
 	.account-name {
 		margin: 0.6rem 0 0;
 		color: #111827;
-		font-size: 0.95rem;
+		font-size: 1.25rem;
 		font-weight: 800;
 	}
 	.account-role {
+		grid-column: 2;
 		margin: 0.15rem 0 0;
 		color: #6b7280;
-		font-size: 0.72rem;
+		font-size: 0.875rem;
 		font-weight: 600;
 	}
 	.profile-details {
 		display: grid;
-		width: min(100%, 22rem);
-		gap: 0.55rem;
-		margin: 1rem 0 0;
+		grid-column: 1 / -1;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		width: 100%;
+		gap: 0.75rem;
+		margin: 1.5rem 0 0;
 		text-align: left;
 	}
 	.profile-details div {
-		display: flex;
-		justify-content: space-between;
-		gap: 1rem;
-		font-size: 0.72rem;
+		display: grid;
+		gap: 0.35rem;
+		border: 1px solid var(--line);
+		border-radius: 0.75rem;
+		background: #f5f7fa;
+		padding: 0.875rem;
+		font-size: 1rem;
 	}
 	.profile-details dt {
 		color: #6b7280;
@@ -344,17 +361,18 @@
 		margin: 0;
 		color: #374151;
 		font-weight: 600;
-		text-align: right;
+		text-align: left;
 		overflow-wrap: anywhere;
 	}
 	.settings-section {
 		border-top: 1px solid #eef1f6;
-		padding-top: 1.25rem;
+		padding-top: 1.5rem;
+		margin-top: 1.5rem;
 	}
 	.settings-section h3 {
-		margin: 0 0 0.85rem;
+		margin: 0 0 1rem;
 		color: #111827;
-		font-size: 0.85rem;
+		font-size: 1.25rem;
 		font-weight: 800;
 	}
 	.settings-row {
@@ -362,7 +380,7 @@
 		align-items: center;
 		justify-content: space-between;
 		color: #1f2937;
-		font-size: 0.85rem;
+		font-size: 1rem;
 		font-weight: 700;
 	}
 	:global(html[data-theme='dark'] .cashier-shell) {
@@ -440,23 +458,36 @@
 			color: #edf4ff;
 		}
 		.cashier-content {
-			padding: 0 1rem 2rem;
+			padding: 1.5rem 1rem;
 		}
 		.cashier-mobile-topbar {
 			display: flex;
 			min-height: 3.75rem;
 			align-items: center;
 			gap: 0.75rem;
-			margin: 0 -1rem 1.25rem;
+			margin: -1.5rem -1rem 1.5rem;
 			border-bottom: 1px solid #e5e9ef;
 			background: white;
-			padding: 0.4rem 1rem;
+			padding: 0.75rem 1rem;
 			color: #172b4d;
 		}
 		:global(html[data-theme='dark'] .cashier-mobile-topbar) {
 			border-color: #334866;
 			background: #172640;
 			color: #edf4ff;
+		}
+	}
+	@media (min-width: 1024px) {
+		.cashier-content {
+			padding: 2rem;
+		}
+	}
+	@media (max-width: 560px) {
+		.profile-details {
+			grid-template-columns: 1fr;
+		}
+		.account-panel {
+			padding: 1.25rem;
 		}
 	}
 </style>

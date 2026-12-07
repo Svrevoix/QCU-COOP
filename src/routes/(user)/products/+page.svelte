@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { addToCart } from '$lib/cart';
+	import { addToCart, initializeProductStocks, productStocks } from '$lib/cart';
 	import { handleImageError } from '$lib/imageFallback';
 	import { generateQrDataUrl } from '$lib/qr';
 	import type { Product } from '$lib/products';
@@ -108,8 +109,15 @@
 	let buyNowQrCodeUrl = $state('');
 	let buyNowQrError = $state('');
 	let isAdding = $state(false);
+	let cartNotice = $state<{ name: string; quantity: number; message?: string; isError?: boolean } | null>(null);
 	let addToCartResetTimer: ReturnType<typeof setTimeout> | undefined;
+	let cartNoticeResetTimer: ReturnType<typeof setTimeout> | undefined;
+	let selectedProductImage = $state<HTMLImageElement>();
 	const placeholderImage = 'images/attires/placeholder-shirt.png';
+
+	onDestroy(() => {
+		if (cartNoticeResetTimer) clearTimeout(cartNoticeResetTimer);
+	});
 
 	$effect(() => {
 		let active = true;
@@ -119,6 +127,7 @@
 			.then((catalog: { products: Product[] }) => {
 				if (!active) return;
 				catalogProducts = catalog.products;
+				initializeProductStocks(catalog.products);
 				catalogLoading = false;
 			})
 			.catch((cause: unknown) => {
@@ -264,30 +273,40 @@
 		touchStartX = null;
 	}
 
-	function closeProduct() {
-		selectedProduct = null;
+	async function closeProduct() {
 		isAdding = false;
 		if (addToCartResetTimer) {
 			clearTimeout(addToCartResetTimer);
 			addToCartResetTimer = undefined;
 		}
 		if (page.url.searchParams.get('preview') === '1') {
-			const searchParams = new URLSearchParams(page.url.searchParams);
-			searchParams.delete('preview');
-			const query = searchParams.toString();
-			goto(`${page.url.pathname}${query ? `?${query}` : ''}`, {
+			const shopHref =
+				catalogCategory === 'all'
+					? '/shop'
+					: `/shop?category=${encodeURIComponent(catalogCategory)}`;
+			await goto(shopHref, {
 				keepFocus: true,
 				noScroll: true,
 				replaceState: true
 			});
 		}
+		selectedProduct = null;
 	}
 
 	function changeQuantity(amount: number) {
 		quantity = Math.max(1, Math.min(stockRemaining, quantity + amount));
 	}
 
-	let stockRemaining = $derived(selectedProduct?.stock ?? 0);
+	let stockRemaining = $derived(
+		selectedProduct ? ($productStocks[selectedProduct.id] ?? selectedProduct.stock ?? 0) : 0
+	);
+	let selectedProductLowStock = $derived(
+		selectedProduct !== null &&
+			stockRemaining > 0 &&
+			(selectedProduct.reorderLevel !== undefined
+				? stockRemaining <= selectedProduct.reorderLevel
+				: Boolean(selectedProduct.lowStock))
+	);
 	let selectedOptionIndex = $derived(
 		hasImageVariants ? imageVariantLabels.indexOf(selectedChoice) : availableOptions.indexOf(selectedChoice)
 	);
@@ -321,19 +340,129 @@
 		};
 	});
 
-	function addSelectedProductToCart() {
-		if (!selectedProduct || selectedProductPrice === undefined || isAdding || stockRemaining <= 0) return;
+	function flySelectedProductToCart(trigger: HTMLElement) {
+		const source = selectedProductImage;
+		const target = document.querySelector<HTMLElement>('[data-cart-target]');
+		if (
+			!source?.isConnected ||
+			!target ||
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches
+		) {
+			return;
+		}
 
-		addToCart({
-			productId: selectedProduct.id,
-			name: selectedProduct.name,
-			image: selectedImages[activeImageIndex] ?? selectedProduct.image,
-			variant: selectedChoice,
-			sku: selectedVariant?.sku ?? selectedProduct.sku,
-			unitPrice: selectedProductPrice,
-			quantity,
-			category: selectedProduct.category
+		const sourceRect = source.getBoundingClientRect();
+		const triggerRect = trigger.getBoundingClientRect();
+		const targetRect = target.getBoundingClientRect();
+		if (
+			!sourceRect.width ||
+			!sourceRect.height ||
+			!triggerRect.width ||
+			!triggerRect.height ||
+			!targetRect.width ||
+			!targetRect.height
+		) {
+			return;
+		}
+
+		const thumbnailSize = 48;
+		const startX = triggerRect.left + triggerRect.width / 2 - thumbnailSize / 2;
+		const startY = triggerRect.top + triggerRect.height / 2 - thumbnailSize / 2;
+		const deltaX =
+			targetRect.left + targetRect.width / 2 - (startX + thumbnailSize / 2);
+		const deltaY =
+			targetRect.top + targetRect.height / 2 - (startY + thumbnailSize / 2);
+		const arcHeight = Math.min(150, Math.max(70, Math.abs(deltaX) * 0.18));
+		const flyingImage = document.createElement('img');
+		flyingImage.src = source.currentSrc || source.src;
+		flyingImage.alt = '';
+		Object.assign(flyingImage.style, {
+			position: 'fixed',
+			left: `${startX}px`,
+			top: `${startY}px`,
+			width: `${thumbnailSize}px`,
+			height: `${thumbnailSize}px`,
+			objectFit: 'contain',
+			border: '1px solid rgba(250, 204, 21, 0.85)',
+			borderRadius: '0.75rem',
+			background: '#16233e',
+			padding: '0.2rem',
+			boxSizing: 'border-box',
+			pointerEvents: 'none',
+			zIndex: '100',
+			filter: 'drop-shadow(0 12px 18px rgb(0 0 0 / 25%))',
+			transformOrigin: 'center'
 		});
+		document.body.append(flyingImage);
+
+		const flight = flyingImage.animate(
+			[
+				{ transform: 'translate(0, 0) scale(1)', opacity: 1, offset: 0 },
+				{
+					transform: `translate(${deltaX * 0.45}px, ${deltaY * 0.45 - arcHeight}px) scale(0.72) rotate(-8deg)`,
+					opacity: 0.95,
+					offset: 0.48
+				},
+				{
+					transform: `translate(${deltaX * 0.82}px, ${deltaY * 0.82 - arcHeight * 0.3}px) scale(0.34) rotate(7deg)`,
+					opacity: 0.75,
+					offset: 0.82
+				},
+				{ transform: `translate(${deltaX}px, ${deltaY}px) scale(0.08)`, opacity: 0, offset: 1 }
+			],
+			{ duration: 780, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+		);
+		flight.onfinish = () => {
+			flyingImage.remove();
+			const badge = target.querySelector<HTMLElement>('[data-cart-badge]');
+			badge?.animate(
+				[
+					{ transform: 'scale(1)' },
+					{ transform: 'scale(1.45)' },
+					{ transform: 'scale(0.9)' },
+					{ transform: 'scale(1.18)' },
+					{ transform: 'scale(1)' }
+				],
+				{ duration: 380, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+			);
+		};
+		flight.oncancel = () => flyingImage.remove();
+	}
+
+	function addSelectedProductToCart(trigger?: HTMLElement, showFeedback = true) {
+		if (!selectedProduct || selectedProductPrice === undefined || isAdding || stockRemaining <= 0) return false;
+		let result: ReturnType<typeof addToCart>;
+		try {
+			result = addToCart({
+				productId: selectedProduct.id,
+				name: selectedProduct.name,
+				image: selectedImages[activeImageIndex] ?? selectedProduct.image,
+				variant: selectedChoice,
+				sku: selectedVariant?.sku ?? selectedProduct.sku,
+				unitPrice: selectedProductPrice,
+				quantity,
+				category: selectedProduct.category,
+				stock: stockRemaining
+			});
+		} catch (cause) {
+			showCartNotice(cause instanceof Error ? cause.message : 'The product could not be added to your cart.', true);
+			return false;
+		}
+		if (!result.added) {
+			showCartNotice(result.message ?? 'The product could not be added to your cart.', true);
+			return false;
+		}
+
+		if (showFeedback) {
+			if (trigger) flySelectedProductToCart(trigger);
+			cartNotice = {
+				name: selectedProduct.name,
+				quantity: result.added,
+				message: result.message ? `${result.added}× ${selectedProduct.name} added. ${result.message}` : undefined,
+				isError: false
+			};
+			resetCartNotice();
+		}
 
 		isAdding = true;
 		if (addToCartResetTimer) clearTimeout(addToCartResetTimer);
@@ -341,12 +470,25 @@
 			isAdding = false;
 			addToCartResetTimer = undefined;
 		}, 2000);
+		return true;
 	}
 
 	function openBuyNowCheckout() {
 		if (!selectedProduct || selectedProductPrice === undefined || stockRemaining <= 0) return;
-		addSelectedProductToCart();
-		void goto('/cart');
+		if (addSelectedProductToCart(undefined, false)) void goto('/cart');
+	}
+
+	function resetCartNotice() {
+		if (cartNoticeResetTimer) clearTimeout(cartNoticeResetTimer);
+		cartNoticeResetTimer = setTimeout(() => {
+			cartNotice = null;
+			cartNoticeResetTimer = undefined;
+		}, 3200);
+	}
+
+	function showCartNotice(message: string, isError: boolean) {
+		cartNotice = { name: '', quantity: 0, message, isError };
+		resetCartNotice();
 	}
 
 	function closeBuyNowCheckout() {
@@ -364,10 +506,25 @@
 />
 
 <svelte:head>
-	<title>{categoryTitle} | QCU Coop Shop</title>
-	<meta name="description" content="Choose products from the QCU Coop Shop catalog." />
+	<title>{page.url.searchParams.get('preview') === '1' ? 'Product preview' : 'Shop'} | QCU Coop</title>
+	<meta name="description" content="Browse QCU Coop categories and preview products." />
 </svelte:head>
 
+{#if page.url.searchParams.get('preview') === '1' && !selectedProduct}
+	<div class="mx-auto my-16 max-w-xl px-5 text-center text-[#0C2340] dark:text-slate-100" role={catalogLoading ? 'status' : 'alert'}>
+		<p class="text-lg font-bold">
+			{catalogLoading ? 'Loading product preview…' : catalogError ? 'The product could not be loaded.' : 'This product is no longer available.'}
+		</p>
+		<a
+			class="mt-4 inline-flex rounded-full border border-amber-300/70 px-4 py-2 text-sm font-bold text-amber-700 dark:text-amber-300"
+			href={catalogCategory === 'all' ? '/shop' : `/shop?category=${encodeURIComponent(catalogCategory)}`}
+		>
+			Back to shop
+		</a>
+	</div>
+{/if}
+
+{#if page.url.searchParams.get('preview') !== '1'}
 <section class="product-page mx-auto max-w-5xl px-4 py-8 text-[#0C2340] sm:py-10 dark:text-slate-100">
 	<div class="mb-6 border-t border-sky-200/80 pt-4 dark:border-white/10">
 		<p class="text-xs font-bold uppercase tracking-[0.24em] text-sky-500">03</p>
@@ -548,6 +705,7 @@
 		</div>
 	{/if}
 </section>
+{/if}
 
 {#if selectedProduct && !showBuyNowCheckout}
 	<div use:portal class="product-modal fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-md" role="presentation" onclick={(event) => event.target === event.currentTarget && closeProduct()}>
@@ -556,7 +714,7 @@
 
 			<div class="product-modal-image relative flex min-h-72 items-center justify-center p-4 text-center sm:min-h-full sm:p-6" role="region" aria-label="Product image carousel" ontouchstart={handleImageTouchStart} ontouchend={handleImageTouchEnd}>
 				<div class="relative flex min-h-72 w-full items-center justify-center overflow-hidden rounded-2xl border border-sky-200/50 bg-[#E6F0FA] p-6 dark:border-white/5 dark:bg-[#0F172A]/80">
-					<img src={selectedImages[activeImageIndex]} alt={`${selectedProduct.name} view ${activeImageIndex + 1}`} onerror={(event) => handleImageError(event, selectedProduct?.name ?? 'product')} class="max-h-72 max-w-full object-contain drop-shadow-md" />
+					<img bind:this={selectedProductImage} src={selectedImages[activeImageIndex]} alt={`${selectedProduct.name} view ${activeImageIndex + 1}`} onerror={(event) => handleImageError(event, selectedProduct?.name ?? 'product')} class="max-h-72 max-w-full object-contain drop-shadow-md" />
 				{#if selectedImages.length > 1}
 					<button
 						type="button"
@@ -585,18 +743,18 @@
 			</div>
 
 			<div class="flex min-w-0 flex-col p-5 sm:p-6">
-				<div class="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-sky-400">
-					<span>{quickViewCategoryLabels[selectedProduct.category]}</span>
+				<div class="product-modal-meta flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-sky-400">
+					<span class="product-modal-category">{quickViewCategoryLabels[selectedProduct.category]}</span>
 					<span class="text-slate-500 dark:text-slate-400">• {selectedVariant?.sku ?? selectedProduct.sku}</span>
 				</div>
 				<h2 id="product-modal-title" class="mt-2 text-2xl font-bold leading-tight text-[#0C2340] dark:text-slate-100">{selectedProduct.name}</h2>
 				<div class="mt-3 flex flex-wrap items-center gap-2.5">
-					<p class="text-2xl font-bold text-blue-700 dark:text-sky-300">{selectedProductPrice !== undefined ? `₱${selectedProductPrice.toFixed(2)}` : 'Price to be set'}</p>
+					<p class="product-modal-price text-2xl font-bold text-blue-700 dark:text-sky-300">{selectedProductPrice !== undefined ? `₱${selectedProductPrice.toFixed(2)}` : 'Price to be set'}</p>
 					<span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
 						<span class="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
 						{#if stockRemaining <= 0}
 							Out of stock
-						{:else if selectedProduct.lowStock}
+						{:else if selectedProductLowStock}
 							Low stock · {stockRemaining} left
 						{:else}
 							{stockRemaining} available
@@ -613,7 +771,8 @@
 								<button
 									type="button"
 									onclick={() => hasImageVariants ? selectImage(index) : selectedChoice = option}
-									class="rounded-xl px-3 py-2 text-xs font-semibold transition {selectedChoice === option ? 'bg-blue-600 text-white' : 'bg-sky-100/80 text-slate-700 hover:bg-sky-200/80 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}"
+									class="product-variant-option rounded-xl px-3 py-2 text-xs font-semibold transition {selectedChoice === option ? 'bg-blue-600 text-white' : 'bg-sky-100/80 text-slate-700 hover:bg-sky-200/80 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}"
+									class:product-variant-selected={selectedChoice === option}
 									aria-pressed={selectedChoice === option}
 								>
 									{option}
@@ -623,12 +782,12 @@
 					</div>
 				{/if}
 
-				<div class="mt-4 flex items-center justify-between rounded-xl border border-sky-200/70 bg-white/70 px-3 py-2 dark:border-white/10 dark:bg-slate-900/60">
-					<span class="text-xs font-semibold text-slate-700 dark:text-slate-300">Quantity</span>
+				<div class="quantity-control mt-4 flex items-center justify-between rounded-xl border border-sky-200/70 bg-white/70 px-3 py-2 dark:border-white/10 dark:bg-slate-900/60">
+					<span class="quantity-label text-xs font-semibold text-slate-700 dark:text-slate-300">Quantity</span>
 					<div class="flex items-center gap-3">
-						<button type="button" onclick={() => changeQuantity(-1)} class="h-8 w-8 rounded-full bg-sky-100 text-lg text-slate-700 transition hover:bg-sky-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700" aria-label="Decrease quantity">−</button>
-						<span class="min-w-5 text-center text-sm font-bold text-[#0C2340] dark:text-slate-100">{quantity}</span>
-						<button type="button" onclick={() => changeQuantity(1)} disabled={quantity >= stockRemaining} class="h-8 w-8 rounded-full bg-blue-600 text-lg text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50" aria-label="Increase quantity">+</button>
+						<button type="button" onclick={() => changeQuantity(-1)} class="quantity-decrease h-8 w-8 rounded-full bg-sky-100 text-lg text-slate-700 transition hover:bg-sky-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700" aria-label="Decrease quantity">−</button>
+						<span class="quantity-value min-w-5 text-center text-sm font-bold text-[#0C2340] dark:text-slate-100">{quantity}</span>
+						<button type="button" onclick={() => changeQuantity(1)} disabled={quantity >= stockRemaining} class="quantity-increase h-8 w-8 rounded-full bg-blue-600 text-lg text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50" aria-label="Increase quantity">+</button>
 					</div>
 				</div>
 				<p class="mt-2 text-right text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -638,7 +797,7 @@
 				<div class="mt-4 grid grid-cols-2 gap-3">
 					<button
 						type="button"
-						onclick={addSelectedProductToCart}
+						onclick={(event) => addSelectedProductToCart(event.currentTarget)}
 						disabled={isAdding || stockRemaining <= 0}
 						class="button-primary relative flex h-12 w-full items-center justify-center overflow-hidden px-4 text-sm {isAdding ? 'from-emerald-600 to-emerald-500 dark:from-emerald-600 dark:to-emerald-500' : ''} disabled:cursor-not-allowed disabled:opacity-50"
 						aria-live="polite"
@@ -680,6 +839,13 @@
 	</div>
 {/if}
 
+{#if cartNotice}
+	<div class="cart-add-toast" class:cart-add-toast-error={cartNotice.isError} role={cartNotice.isError ? 'alert' : 'status'} aria-live={cartNotice.isError ? 'assertive' : 'polite'}>
+		<span class="cart-add-toast-message">{cartNotice.message ?? `${cartNotice.quantity}× ${cartNotice.name} added to cart`}</span>
+		{#if !cartNotice.isError}<a class="cart-add-toast-link" href="/cart">View cart <span aria-hidden="true">→</span></a>{/if}
+	</div>
+{/if}
+
 {#if showBuyNowCheckout && selectedProduct}
 	<div
 		use:portal
@@ -711,6 +877,75 @@
 {/if}
 
 <style>
+	.cart-add-toast {
+		position: fixed;
+		z-index: 105;
+		bottom: max(1.25rem, env(safe-area-inset-bottom));
+		left: 50%;
+		display: flex;
+		width: min(32rem, calc(100vw - 2rem));
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		border: 1px solid #facc15;
+		border-radius: 999px;
+		background: rgba(15, 23, 42, 0.97);
+		padding: 0.55rem 0.65rem 0.55rem 1rem;
+		color: #f8fafc;
+		box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+		animation: cart-toast-enter 220ms ease-out both;
+	}
+
+	.cart-add-toast-error {
+		border-color: rgba(248, 113, 113, 0.45);
+	}
+
+	.cart-add-toast-error .cart-add-toast-message {
+		color: #fecaca;
+	}
+
+	.cart-add-toast-message {
+		min-width: 0;
+		overflow: hidden;
+		font-size: 0.9rem;
+		font-weight: 700;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.cart-add-toast-link {
+		flex: 0 0 auto;
+		border: 1px solid rgba(148, 163, 184, 0.25);
+		border-radius: 999px;
+		padding: 0.55rem 0.85rem;
+		color: inherit;
+		font-size: 0.8rem;
+		font-weight: 700;
+		text-decoration: none;
+		transition: background-color 150ms ease;
+	}
+
+	.cart-add-toast-link:hover {
+		background: rgba(148, 163, 184, 0.14);
+	}
+
+	@keyframes cart-toast-enter {
+		from {
+			opacity: 0;
+			transform: translate(-50%, 0.75rem);
+		}
+		to {
+			opacity: 1;
+			transform: translate(-50%, 0);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.cart-add-toast {
+			animation: none;
+		}
+	}
+
 	.buy-now-overlay {
 		position: fixed;
 		inset: 0;
@@ -1202,6 +1437,46 @@
 
 	:global(html[data-theme='dark'] .select-product-button:hover) {
 		background: #4b82f3;
+	}
+
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .product-modal-category),
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .product-modal-price) {
+		color: #f4c95d !important;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .quantity-control) {
+		border-color: rgba(252, 211, 77, 0.18) !important;
+		background: #101d35 !important;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .quantity-label),
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .quantity-value) {
+		color: #edf4ff !important;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .quantity-decrease) {
+		background: #22314e !important;
+		color: #edf4ff !important;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .quantity-decrease:hover) {
+		background: #2d3d5a !important;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .quantity-increase) {
+		background: var(--accent-gradient) !important;
+		color: #101d35 !important;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .quantity-increase:hover:not(:disabled)) {
+		background: var(--accent-gradient-hover) !important;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .product-variant-option) {
+		background: #22314e !important;
+		color: #edf4ff !important;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .product-variant-selected) {
+		background: var(--accent-gradient) !important;
+		color: #101d35 !important;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .carousel-arrow:hover),
+	:global(html[data-appearance='qcu-navy-gold'] .product-modal .carousel-dots button.active) {
+		background: #f4c95d !important;
+		color: #101d35 !important;
 	}
 
 	.catalog-product-card:nth-child(2) {

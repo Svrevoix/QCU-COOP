@@ -1,7 +1,7 @@
 import { error, redirect, type Handle } from '@sveltejs/kit';
 import { readSession, type AuthenticatedUser } from '$lib/server/auth';
 
-const customerAccountRoutes = ['/products', '/cart', '/orders', '/history', '/account'];
+const customerAccountRoutes = ['/cart', '/orders', '/history', '/account'];
 const roleHome = (role: AuthenticatedUser['role']) =>
 	role === 'student'
 		? '/student'

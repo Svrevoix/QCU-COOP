@@ -616,10 +616,6 @@
 </dialog>
 
 <style>
-	:global(html:has(.register-shell)) {
-		font-size: 17.5px;
-	}
-
 	.register-shell {
 		--ink: #172033;
 		--muted: #70809a;
@@ -628,7 +624,7 @@
 		overflow: hidden;
 		background: #f7f9fb;
 		color: var(--ink);
-		font-family: 'Montserrat', sans-serif;
+		font-family: 'Plus Jakarta Sans', sans-serif;
 	}
 	.register-sidebar {
 		position: sticky;
@@ -695,11 +691,15 @@
 	}
 	.register-main {
 		display: flex;
+		box-sizing: border-box;
+		width: 100%;
+		max-width: 100rem;
 		min-width: 0;
 		min-height: 0;
 		flex: 1;
 		flex-direction: column;
 		overflow: hidden;
+		margin-inline: auto;
 	}
 	.register-shell.collapsed .sidebar-footer {
 		justify-content: center;
@@ -867,7 +867,7 @@
 	.register-workspace {
 		display: grid;
 		flex: 1;
-		grid-template-columns: minmax(0, 1fr) minmax(18rem, 29.5%);
+		grid-template-columns: minmax(0, 1fr) clamp(24rem, 29vw, 26.25rem);
 		min-height: 0;
 		overflow: hidden;
 	}
@@ -877,7 +877,7 @@
 		min-height: 0;
 		flex-direction: column;
 		overflow: hidden;
-		padding: 0.85rem 0.7rem 0.5rem;
+		padding: 1.5rem;
 	}
 	.products-heading h2,
 	.order-heading h2 {
@@ -1223,7 +1223,7 @@
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 		grid-auto-rows: max-content;
 		align-content: start;
-		gap: 0.55rem;
+		gap: 1rem;
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		padding-right: 0.2rem;
@@ -1234,12 +1234,12 @@
 		border: 1px solid #dce5ef;
 		border-radius: 0.58rem;
 		background: white;
-		padding: 0.45rem;
+		padding: 1.25rem;
 	}
 	.product-image {
 		position: relative;
 		display: flex;
-		height: 7rem;
+		height: 7.5rem;
 		align-items: center;
 		justify-content: center;
 		overflow: hidden;
@@ -1319,7 +1319,7 @@
 		overflow: hidden;
 		margin: 0.35rem 0 0.12rem;
 		color: #1b2639;
-		font-size: 0.58rem;
+		font-size: 1rem;
 		font-weight: 900;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -1337,13 +1337,13 @@
 		display: block;
 		margin-bottom: 0.35rem;
 		color: #2563eb;
-		font-size: 0.65rem;
+		font-size: 1.125rem;
 		font-weight: 900;
 	}
 	.add-to-order {
 		display: flex;
 		width: 100%;
-		min-height: 1.45rem;
+		min-height: 2.75rem;
 		align-items: center;
 		gap: 0.25rem;
 		border: 0;
@@ -1352,7 +1352,7 @@
 		color: #2563eb;
 		padding: 0.3rem 0.4rem;
 		font: inherit;
-		font-size: 0.49rem;
+		font-size: 0.875rem;
 		font-weight: 800;
 		text-align: left;
 		cursor: pointer;
@@ -1399,7 +1399,7 @@
 		overflow: hidden;
 		border-left: 1px solid #e4eaf1;
 		background: white;
-		padding: 0.85rem 0.7rem 0.7rem;
+		padding: 1.5rem;
 	}
 	.order-heading {
 		display: flex;
@@ -1445,7 +1445,7 @@
 	}
 	.customer-control {
 		display: flex;
-		height: 2.75rem;
+		height: 3rem;
 		gap: 0;
 		overflow: hidden;
 		border: 1px solid #dfe7ef;
@@ -1464,7 +1464,7 @@
 		color: #1f293b;
 		padding: 0 0.75rem;
 		font: inherit;
-		font-size: 0.57rem;
+		font-size: 0.875rem;
 		font-weight: 800;
 		text-align: left;
 		text-overflow: ellipsis;
@@ -1473,9 +1473,9 @@
 	}
 	.member-button {
 		display: grid;
-		width: 2.75rem;
+		width: 3rem;
 		height: 100%;
-		flex: 0 0 2.75rem;
+		flex: 0 0 3rem;
 		place-items: center;
 		border: 0;
 		border-radius: 0;
@@ -1636,12 +1636,12 @@
 		align-items: center;
 		margin-top: 0.15rem;
 		color: #121d31;
-		font-size: 0.68rem;
+		font-size: 0.875rem;
 		font-weight: 900;
 	}
 	.totals > .grand-total strong {
 		color: #2863ed;
-		font-size: 1.05rem;
+		font-size: 1.5rem;
 		font-weight: 900;
 		white-space: nowrap;
 	}
@@ -1651,13 +1651,13 @@
 	}
 	.hold-button,
 	.charge-button {
-		min-height: 2.05rem;
+		min-height: 3rem;
 		border: 1px solid #dfe6ef;
 		border-radius: 0.45rem;
 		background: white;
 		color: #566985;
 		font: inherit;
-		font-size: 0.53rem;
+		font-size: 0.875rem;
 		font-weight: 700;
 		cursor: pointer;
 	}
@@ -1692,9 +1692,9 @@
 		gap: 1rem;
 		border-top: 1px solid #e5e9ef;
 		background: white;
-		padding: 0.45rem 1.1rem;
+		padding: 1rem 2rem;
 		color: #8490a1;
-		font-size: 0.47rem;
+		font-size: 0.75rem;
 	}
 	.register-footer > span:last-child {
 		display: flex;
@@ -2132,6 +2132,22 @@
 		}
 		.product-count > span {
 			display: none;
+		}
+	}
+	@media (min-width: 1024px) {
+		.products-area,
+		.order-panel {
+			padding: 2rem;
+		}
+	}
+	@media (min-width: 761px) and (max-width: 900px) {
+		.product-grid {
+			grid-template-columns: 1fr;
+		}
+	}
+	@media (min-width: 901px) and (max-width: 1100px) {
+		.product-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 	}
 	@media (max-width: 560px) {

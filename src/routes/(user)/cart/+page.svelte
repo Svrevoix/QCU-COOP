@@ -1,8 +1,14 @@
 <script lang="ts">
 	import CartItem from '$lib/CartItem.svelte';
-	import { goto } from '$app/navigation';
-	import { cartItems, removeFromCart, updateCartQuantity } from '$lib/cart';
+	import {
+		cartItems,
+		consumeProductStock,
+		getStockIssue,
+		removeFromCart,
+		updateCartQuantity
+	} from '$lib/cart';
 	import { generateQrDataUrl } from '$lib/qr';
+	import { saveLocalPurchaseOrder } from '$lib/orders';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 
@@ -86,7 +92,7 @@
 			})
 			.catch((cause: unknown) => {
 				console.error('Could not generate the order QR code locally.', cause);
-				if (active) qrError = 'The order was saved, but its QR code could not be generated. View Purchase History to try again.';
+				if (active) qrError = 'The order was saved, but its QR code could not be generated. Open Purchase History for your reference-only pickup pass.';
 			});
 
 		return () => {
@@ -127,19 +133,47 @@
 
 	async function confirmOrder() {
 		if (placingOrder || !checkoutCartItems.length) return;
+		const stockIssue = getStockIssue(checkoutCartItems);
+		if (stockIssue) {
+			orderError = stockIssue;
+			return;
+		}
 		placingOrder = true;
 		orderError = '';
 		try {
+			const profileId = page.data.user?.profileId;
+			if (!profileId) throw new Error('Sign in with a customer account before placing an order.');
 			const response = await fetch('/api/qr-orders', {
 				method: 'POST', headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ items: checkoutCartItems.map((item) => ({ productId: Number(item.productId), quantity: item.quantity })) })
 			});
-			const result = await response.json() as { message?: string; orderReference?: string; orderNumber?: string; totalAmount?: number };
+			const result = await response.json() as { message?: string; orderId?: string; orderReference?: string; orderNumber?: string; totalAmount?: number };
 			if (!response.ok) throw new Error(result.message || 'The order could not be saved. Please try again.');
 			orderReference = result.orderReference || result.orderNumber || '';
 			savedOrderNumber = result.orderNumber || orderReference;
 			savedOrderTotal = Number(result.totalAmount ?? checkoutTotal);
 			savedOrderPieces = checkoutPieceCount;
+			const historyItems = checkoutCartItems.map((item) => ({
+				productId: item.productId,
+				sku: item.sku,
+				quantity: item.quantity,
+				unitPrice: memberTeacher ? Math.round(item.unitPrice * 0.8 * 100) / 100 : item.unitPrice,
+				name: item.name,
+				variant: item.variant,
+				image: item.image,
+				category: item.category
+			}));
+			consumeProductStock(checkoutCartItems);
+			saveLocalPurchaseOrder(profileId, {
+				id: savedOrderNumber,
+				dbId: result.orderId || orderReference,
+				qrReference: orderReference,
+				date: new Date().toISOString(),
+				status: 'Pending confirmation',
+				total: savedOrderTotal,
+				items: historyItems,
+				stockReserved: true
+			});
 			for (const item of checkoutCartItems) removeFromCart(item.productId, item.sku);
 			checkoutItemKeys = [];
 			checkoutStage = 'qr';
@@ -151,16 +185,11 @@
 	}
 
 	function closeCheckout() {
-		if (checkoutStage === 'qr') {
-			void goto('/orders', { invalidateAll: true });
-			return;
-		}
-
 		checkoutStage = null;
 	}
 
 	onMount(() => {
-		const closeOnEscape = (event: KeyboardEvent) => event.key === 'Escape' && closeCheckout();
+		const closeOnEscape = (event: KeyboardEvent) => event.key === 'Escape' && checkoutStage === 'review' && closeCheckout();
 		window.addEventListener('keydown', closeOnEscape);
 		return () => window.removeEventListener('keydown', closeOnEscape);
 	});
@@ -176,10 +205,14 @@
 		<section class="cart-content" aria-labelledby="items-heading">
 			<div class="cart-heading">
 				<div>
-					<h1 id="items-heading">Items</h1>
-					<p>{$cartItems.length} item{$cartItems.length === 1 ? '' : 's'} · {activeSelectionKeys.length} selected</p>
+					<p class="cart-count-badge">{$cartItems.length} ITEMS · {$cartItems.reduce((sum, item) => sum + item.quantity, 0)} PCS</p>
+					<h1 id="items-heading">Your <span>cart</span></h1>
 				</div>
-				<div class="cart-heading-actions">
+				<a class="continue-shopping" href="/shop">← Continue shopping</a>
+			</div>
+
+			{#if $cartItems.length}
+				<div class="cart-list-controls">
 					<label class="select-all-control">
 						<input
 							type="checkbox"
@@ -189,20 +222,15 @@
 						/>
 						<span>Select all</span>
 					</label>
-					{#if $cartItems.length}
-						<button
-							type="button"
-							class="cart-edit-button"
-							class:editing={isEditingCart}
-							onclick={toggleEditCart}
-						>
-							{isEditingCart ? 'Done' : 'Edit Cart'}
+					<div class="cart-heading-actions">
+						{#if isEditingCart}
+							<button type="button" class="cart-delete-button" onclick={deleteSelectedItems} disabled={!deletionItemKeys.length}>Delete selected</button>
+						{/if}
+						<button type="button" class="cart-edit-button" class:editing={isEditingCart} onclick={toggleEditCart}>
+							{isEditingCart ? 'Done editing' : 'Edit Cart'}
 						</button>
-					{/if}
+					</div>
 				</div>
-			</div>
-
-			{#if $cartItems.length}
 				<div class="cart-list">
 					{#each $cartItems as item (item.productId + item.sku)}
 						<CartItem
@@ -218,11 +246,12 @@
 			{:else}
 				<div class="empty-cart">
 					<h2>Your cart is empty</h2>
-					<a href="/shop">Browse the shop</a>
+					<a href="/shop">Browse the shop <span aria-hidden="true">→</span></a>
 				</div>
 			{/if}
 		</section>
 
+		{#if $cartItems.length}
 		<aside class="order-summary-card" aria-labelledby="order-summary-title">
 			<h2 id="order-summary-title">Order summary</h2>
 			<div class="summary-row">
@@ -247,16 +276,7 @@
 				<span>{isEditingCart ? 'Selected to remove' : 'Selected total'}</span>
 				<strong>{formatPrice(isEditingCart ? activeSelectedSubtotal : checkoutTotal)}</strong>
 			</div>
-			{#if isEditingCart}
-				<button
-					type="button"
-					class="cart-delete-button"
-					onclick={deleteSelectedItems}
-					disabled={!deletionItemKeys.length}
-				>
-					Delete selected
-				</button>
-			{:else}
+			{#if !isEditingCart}
 				<button
 					type="button"
 					class="cart-checkout-button"
@@ -267,18 +287,19 @@
 				</button>
 			{/if}
 		</aside>
+		{/if}
 	</div>
 </div>
 
 {#if checkoutStage}
-	<div use:portalToBody class="checkout-overlay" role="presentation" onclick={(event) => event.target === event.currentTarget && closeCheckout()}>
+	<div use:portalToBody class="checkout-overlay" role="presentation" onclick={(event) => event.target === event.currentTarget && checkoutStage === 'review' && closeCheckout()}>
 		<div class="checkout-modal w-full max-w-md rounded-3xl border border-sky-200/80 bg-[#F4F9FF] p-6 text-[#0C2340] shadow-2xl dark:border-white/10 dark:bg-[#162038] dark:text-slate-100 sm:p-7" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
 			{#if checkoutStage === 'review'}
 				<button type="button" class="modal-close" onclick={closeCheckout} aria-label="Close checkout">×</button>
 			{/if}
 			{#if checkoutStage === 'review'}
 				<p class="modal-eyebrow">Order review</p>
-				<h2 id="checkout-title">Confirm your items</h2>
+				<h2 id="checkout-title">ORDER REVIEW <span>— Confirm your items</span></h2>
 				<div class="checkout-items max-h-60 space-y-2.5 overflow-y-auto rounded-2xl border border-sky-200/70 bg-sky-100/60 p-3.5 dark:border-white/10 dark:bg-slate-900/60">
 					{#each checkoutCartItems as item (item.productId + item.sku)}
 						<div class="checkout-line"><div><strong>{item.name}</strong><span>{item.variant} · {item.quantity} pc{item.quantity === 1 ? '' : 's'}</span></div><b>{formatPrice(item.unitPrice * item.quantity)}</b></div>
@@ -288,11 +309,14 @@
 				<div class="checkout-pickup-location"><span>Pickup location</span><strong>Coop Office, Bautista Building Basement</strong></div>
 				<div class="checkout-total"><span>Total to pay</span><strong>{formatPrice(checkoutTotal)}</strong></div>
 				{#if orderError}<p class="order-error" role="alert">{orderError}</p>{/if}
-				<button type="button" class="confirm-button" onclick={confirmOrder} disabled={placingOrder}>{placingOrder ? 'Saving order…' : 'Place order'} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+				<div class="review-actions">
+					<button type="button" class="back-checkout-button" onclick={closeCheckout}>Back</button>
+					<button type="button" class="confirm-button" onclick={confirmOrder} disabled={placingOrder}>{placingOrder ? 'Saving order…' : 'Place order'} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+				</div>
 			{:else}
 				<p class="modal-eyebrow">Order confirmed</p>
-				<h2 id="checkout-title">Order request saved</h2>
-				<p class="qr-copy">Show this order QR code to the cashier. Payment is completed at the counter.</p>
+				<h2 id="checkout-title">ORDER CONFIRMED <span>— Order request saved</span></h2>
+				<p class="qr-copy">Important: This QR code is shown only once. Please take a screenshot now to present to the cashier at the counter for payment and pickup.</p>
 				<div class="qr-code-frame">
 					{#if qrCodeUrl}
 						<img class="qr-code" src={qrCodeUrl} alt={`QR code for order ${orderReference}`} />
@@ -302,8 +326,8 @@
 						<p role="status">Preparing your QR code…</p>
 					{/if}
 				</div>
-				<p class="order-reference">{savedOrderNumber}</p>
-				<div class="checkout-total"><span>Order total</span><strong>{formatPrice(savedOrderTotal ?? checkoutTotal)}</strong></div>
+				<div class="confirmed-reference"><span>ORDER REFERENCE</span><strong class="order-reference">{savedOrderNumber}</strong></div>
+				<div class="checkout-total"><span>ORDER TOTAL</span><strong>{formatPrice(savedOrderTotal ?? checkoutTotal)}</strong></div>
 				<button type="button" class="confirm-button" onclick={closeCheckout}>Done</button>
 				<a class="history-link" href="/orders" data-sveltekit-reload>View in Purchase History <span aria-hidden="true">→</span></a>
 			{/if}
@@ -417,5 +441,59 @@
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.cart-checkout-button, .cart-delete-button { transition: none; }
+	}
+	:global(html[data-appearance='qcu-navy-gold']) .cart-viewport { background: var(--bg-gradient); color: #f1f5f9; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-heading { border-color: rgba(252, 211, 77, .2); }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-heading h1 { color: #f8fafc; font-size: clamp(1.7rem, 3.8vw, 2.45rem); letter-spacing: -.045em; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-heading h1 span { color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-count-badge { display: inline-flex; width: fit-content; max-width: 100%; align-items: center; margin: 0 0 .45rem; border: 1px solid rgba(252, 211, 77, .55); border-radius: 999px; padding: .3rem .7rem; color: #f4c95d; font-size: .64rem; font-weight: 900; letter-spacing: .13em; line-height: 1; white-space: nowrap; }
+	:global(html[data-appearance='qcu-navy-gold']) .continue-shopping { display: inline-flex; min-height: 2.5rem; align-items: center; justify-content: center; border: 1px solid rgba(252, 211, 77, .45); border-radius: 999px; padding: .55rem .95rem; color: #f5d477; font-size: .73rem; font-weight: 800; text-decoration: none; white-space: nowrap; }
+	:global(html[data-appearance='qcu-navy-gold']) .continue-shopping:hover { background: rgba(252, 211, 77, .12); }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-list-controls { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: .75rem; padding: .8rem 0 0; }
+	:global(html[data-appearance='qcu-navy-gold']) .select-all-control { color: #cbd5e1; }
+	:global(html[data-appearance='qcu-navy-gold']) .select-all-control input { accent-color: #e5b64f; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-edit-button { border-color: rgba(252, 211, 77, .35); background: rgba(252, 211, 77, .06); color: #f5d477; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-edit-button.editing { border-color: #e5b64f; background: #e5b64f; color: #111827; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-list-controls .cart-delete-button { width: auto; margin: 0; border-radius: 999px; padding: .48rem .8rem; font-size: .72rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .empty-cart { min-height: 20rem; margin-top: 1rem; border: 1px solid rgba(252, 211, 77, .16); border-radius: 1.5rem; background: rgba(22, 35, 62, .72); }
+	:global(html[data-appearance='qcu-navy-gold']) .empty-cart h2 { color: #f8fafc; font-size: 1.35rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .empty-cart a { display: inline-flex; align-items: center; gap: .45rem; border-radius: 999px; background: var(--accent-gradient); padding: .75rem 1.15rem; color: #111827; font-size: .78rem; font-weight: 900; text-decoration: none; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-summary-card { border-color: rgba(252, 211, 77, .2); background: #16233e; color: #f1f5f9; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-summary-card h2,
+	:global(html[data-appearance='qcu-navy-gold']) .summary-row strong,
+	:global(html[data-appearance='qcu-navy-gold']) .pickup-location strong { color: #f8fafc; }
+	:global(html[data-appearance='qcu-navy-gold']) .summary-total strong { color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .summary-total span { color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .pickup-location,
+	:global(html[data-appearance='qcu-navy-gold']) .summary-total { border-color: rgba(252, 211, 77, .16); }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-delete-button:not(:disabled) { background: #a93535; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-checkout-button:not(:disabled) { border-radius: 999px; background: var(--accent-gradient); color: #111827; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-checkout-button:not(:disabled):hover { background: var(--accent-gradient-hover); }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-checkout-button:disabled { background-image: none !important; background-color: #29364e !important; color: #8290a7 !important; }
+	:global(html[data-appearance='qcu-navy-gold']) .checkout-modal { border-color: rgba(252, 211, 77, .25); background: #16233e; color: #f1f5f9; }
+	:global(html[data-appearance='qcu-navy-gold']) .checkout-modal h2 span { color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .modal-eyebrow { color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .checkout-items .checkout-line { background: rgba(15, 23, 42, .55); }
+	:global(html[data-appearance='qcu-navy-gold']) .checkout-line span,
+	:global(html[data-appearance='qcu-navy-gold']) .checkout-pickup-location span,
+	:global(html[data-appearance='qcu-navy-gold']) .qr-copy { color: #cbd5e1; }
+	:global(html[data-appearance='qcu-navy-gold']) .checkout-pickup-location { border-color: rgba(252, 211, 77, .18); }
+	:global(html[data-appearance='qcu-navy-gold']) .checkout-total { border-color: rgba(252, 211, 77, .2); }
+	:global(html[data-appearance='qcu-navy-gold']) .checkout-total span { color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .checkout-total strong { color: #f8fafc; }
+	:global(html[data-appearance='qcu-navy-gold']) .qr-copy { margin: 0 0 1.1rem; border: 1px solid rgba(252, 211, 77, .58); border-radius: .9rem; background: rgba(245, 158, 11, .08); padding: .8rem; color: #f8e6b0; }
+	:global(html[data-appearance='qcu-navy-gold']) .confirmed-reference { display: grid; gap: .3rem; justify-items: center; margin: .25rem 0; }
+	:global(html[data-appearance='qcu-navy-gold']) .confirmed-reference > span { color: #f4c95d; font-size: .64rem; font-weight: 900; letter-spacing: .12em; }
+	:global(html[data-appearance='qcu-navy-gold']) .order-reference { margin: 0; color: #f8fafc; }
+	:global(html[data-appearance='qcu-navy-gold']) .review-actions { display: grid; grid-template-columns: auto 1fr; gap: .7rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .back-checkout-button { min-height: 3rem; border: 1px solid rgba(252, 211, 77, .24); border-radius: 999px; background: rgba(15, 23, 42, .35); padding: .7rem 1.1rem; color: #e2e8f0; font: inherit; font-size: .82rem; font-weight: 800; cursor: pointer; }
+	:global(html[data-appearance='qcu-navy-gold']) .confirm-button { min-height: 3rem; border-radius: 999px; background: var(--accent-gradient); color: #111827; }
+	:global(html[data-appearance='qcu-navy-gold']) .confirm-button:hover { background: var(--accent-gradient-hover); }
+	:global(html[data-appearance='qcu-navy-gold']) .history-link { display: inline-flex; width: 100%; justify-content: center; gap: .35rem; border: 0; border-radius: 999px; background: var(--accent-gradient); padding: .75rem; color: #111827 !important; }
+	@media (max-width: 700px) {
+		:global(html[data-appearance='qcu-navy-gold']) .cart-list-controls { align-items: flex-start; }
+		:global(html[data-appearance='qcu-navy-gold']) .cart-heading { align-items: flex-start; }
+		:global(html[data-appearance='qcu-navy-gold']) .continue-shopping { min-height: 2.1rem; padding: .4rem .65rem; font-size: .64rem; }
+		:global(html[data-appearance='qcu-navy-gold']) .cart-list-controls .cart-heading-actions { flex-wrap: wrap; justify-content: flex-end; }
 	}
 </style>

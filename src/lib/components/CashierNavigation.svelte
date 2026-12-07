@@ -56,13 +56,13 @@
 <style>
 	.cashier-navigation {
 		position: relative;
-		--nav-item-height: 2.75rem;
-		--nav-item-step: 3.1rem;
+		--nav-item-height: 3rem;
+		--nav-item-step: 3.5rem;
 		display: grid;
 		flex: 1 1 0;
 		grid-auto-rows: var(--nav-item-height);
 		align-content: start;
-		gap: 0.3rem;
+		gap: 0.5rem;
 		min-height: 0;
 		overflow: hidden;
 	}
@@ -75,7 +75,7 @@
 		height: var(--nav-item-height);
 		transform: translateY(calc(var(--active-nav-index) * var(--nav-item-step)));
 		border: 1px solid var(--accent-border);
-		border-radius: 0.75rem;
+		border-radius: 1rem;
 		background: var(--accent-gradient);
 		box-shadow: 0 8px 16px rgb(37 99 235 / 22%);
 		pointer-events: none;
@@ -91,10 +91,10 @@
 		align-items: center;
 		gap: 0.75rem;
 		border: 1px solid transparent;
-		border-radius: 0.75rem;
+		border-radius: 1rem;
 		color: var(--text-muted);
-		padding: 0.625rem 0.875rem;
-		font-size: 0.72rem;
+		padding: 0.625rem 1rem;
+		font-size: 0.875rem;
 		font-weight: 700;
 		line-height: 1.25;
 		text-decoration: none;
@@ -110,8 +110,8 @@
 	}
 	.nav-icon {
 		display: grid;
-		width: 1.15rem;
-		height: 1.15rem;
+		width: 1.5rem;
+		height: 1.5rem;
 		flex: 0 0 auto;
 		place-items: center;
 	}
@@ -136,7 +136,15 @@
 	}
 	.cashier-navigation.collapsed a {
 		justify-content: center;
-		padding: 0.75rem 0;
+		width: 3rem;
+		justify-self: center;
+		padding: 0;
+	}
+	.cashier-navigation.collapsed .nav-active-indicator {
+		right: auto;
+		left: 50%;
+		width: 3rem;
+		transform: translate(-50%, calc(var(--active-nav-index) * var(--nav-item-step)));
 	}
 	.cashier-navigation.collapsed .nav-label {
 		max-width: 0;
@@ -146,11 +154,11 @@
 	}
 	@media (max-width: 760px) {
 		.cashier-navigation {
-			--nav-item-height: 2.75rem;
-			--nav-item-step: 3.1rem;
+			--nav-item-height: 3rem;
+			--nav-item-step: 3.5rem;
 		}
 		.cashier-navigation a {
-			min-height: 2.75rem;
+			min-height: 3rem;
 		}
 		.cashier-navigation.collapsed a {
 			justify-content: flex-start;
@@ -163,22 +171,15 @@
 			transform: translateX(0);
 			visibility: visible;
 		}
-	}
-	@media (max-height: 600px) {
-		.cashier-navigation {
-			--nav-item-height: 2.3rem;
-			--nav-item-step: 2.55rem;
-			gap: 0.25rem;
+		.cashier-navigation.collapsed a {
+			width: auto;
+			justify-self: stretch;
 		}
-		.cashier-navigation a {
-			min-height: 0;
-		}
-	}
-	@media (max-height: 430px) {
-		.cashier-navigation {
-			--nav-item-height: 2rem;
-			--nav-item-step: 2.2rem;
-			gap: 0.15rem;
+		.cashier-navigation.collapsed .nav-active-indicator {
+			right: 0;
+			left: 0;
+			width: auto;
+			transform: translateY(calc(var(--active-nav-index) * var(--nav-item-step)));
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {

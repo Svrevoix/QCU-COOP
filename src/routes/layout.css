@@ -88,7 +88,6 @@ main.landing-viewport > footer {
 		.profile-avatar,
 		.profile-avatar-image,
 		.cart-icon-button,
-		.cart-count-badge,
 		.icon-button,
 		.topbar-avatar,
 		.avatar,
@@ -173,10 +172,10 @@ main.landing-viewport > footer {
 	--card-border: rgb(252 211 77 / 15%);
 	--text-primary: #f1f5f9;
 	--text-muted: #cbd5e1;
-	--accent-gradient: linear-gradient(110deg, #22458a 0%, #31578d 70%, #8a6940 100%);
-	--accent-gradient-hover: linear-gradient(110deg, #2b559d 0%, #3b6798 68%, #a17b4b 100%);
-	--accent-border: rgb(252 211 77 / 25%);
-	--accent-soft: rgb(245 158 11 / 10%);
+	--accent-gradient: linear-gradient(110deg, #b78627 0%, #e5b64f 68%, #f4d57c 100%);
+	--accent-gradient-hover: linear-gradient(110deg, #c89532 0%, #edc45f 68%, #f8df92 100%);
+	--accent-border: rgb(252 211 77 / 45%);
+	--accent-soft: rgb(245 158 11 / 12%);
 	--image-surface: rgb(22 35 62 / 90%);
 	color-scheme: dark;
 }
@@ -443,7 +442,19 @@ html[data-appearance] :is(
 	background-image: var(--accent-gradient-hover) !important;
 }
 
-html[data-appearance='qcu-navy-gold'] :is(.hero-eyebrow, .shop-eyebrow, .status-badge) {
+html[data-appearance='qcu-navy-gold'] :is(
+	.button-primary,
+	.reorder-button,
+	.cart-checkout-button,
+	.confirm-button,
+	.featured-add:not(:disabled),
+	.select-product:not(.select-product-disabled),
+	.filter-tabs button.active
+) {
+	color: #101d35 !important;
+}
+
+html[data-appearance='qcu-navy-gold'] :is(.hero-eyebrow, .status-badge) {
 	border-color: var(--accent-border) !important;
 	background-color: var(--accent-soft) !important;
 	color: rgb(252 211 77 / 90%) !important;

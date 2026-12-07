@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { CartItem as CartItemData } from '$lib/cart';
+	import { cartItems, productStocks, type CartItem as CartItemData } from '$lib/cart';
 	import { handleImageError } from '$lib/imageFallback';
 
 	let { item, selected, selectionMode, onSelectionChange, onQuantityChange, onRemove }: {
@@ -15,6 +15,15 @@
 		new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2 }).format(value);
 
 	const placeholderImage = 'images/attires/placeholder-shirt.png';
+	let availableStock = $derived($productStocks[item.productId] ?? item.stock);
+	let quantityInOtherVariants = $derived(
+		$cartItems
+			.filter((cartItem) => cartItem.productId === item.productId && cartItem.sku !== item.sku)
+			.reduce((total, cartItem) => total + cartItem.quantity, 0)
+	);
+	let maxQuantityForThisVariant = $derived(
+		availableStock === undefined ? undefined : Math.max(0, availableStock - quantityInOtherVariants)
+	);
 </script>
 
 <article class="cart-item">
@@ -30,10 +39,11 @@
 		<h2>{item.name}</h2>
 		<p>{item.variant}</p>
 		<code>{item.sku}</code>
+		{#if availableStock !== undefined}<p class="stock-note">{availableStock > 0 ? `${availableStock} in stock` : 'Currently out of stock'}</p>{/if}
 		<div class="cart-quantity-control" aria-label={`Quantity for ${item.name}`}>
 			<button type="button" onclick={() => onQuantityChange(-1)} aria-label={`Decrease ${item.name} quantity`}>−</button>
 			<span>{item.quantity}</span>
-			<button type="button" onclick={() => onQuantityChange(1)} aria-label={`Increase ${item.name} quantity`}>+</button>
+			<button type="button" onclick={() => onQuantityChange(1)} disabled={maxQuantityForThisVariant !== undefined && item.quantity >= maxQuantityForThisVariant} aria-label={`Increase ${item.name} quantity`}>+</button>
 		</div>
 	</div>
 	<div class="item-actions">
@@ -84,6 +94,23 @@
 	:global(html[data-theme='dark'] .item-details p), :global(html[data-theme='dark'] .item-details code), :global(html[data-theme='dark'] .item-price span) { color: #94a3b8; }
 	:global(html[data-theme='dark'] .item-remove) { color: #94a3b8; }
 	:global(html[data-theme='dark'] .item-remove:hover) { background: rgba(127, 29, 29, 0.35); color: #fca5a5; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-item { border-color: rgba(252, 211, 77, .14); border-radius: 1.15rem; background: #16233e; color: #f8fafc; }
+	:global(html[data-appearance='qcu-navy-gold']) .item-select span { border-color: rgba(252, 211, 77, .45); background: #101b33; }
+	:global(html[data-appearance='qcu-navy-gold']) .item-select input:checked + span { border-color: #e5b64f; background: #e5b64f; box-shadow: inset 0 0 0 3px #16233e; }
+	:global(html[data-appearance='qcu-navy-gold']) .item-select input:focus-visible + span { outline-color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-item-image { border-color: rgba(252, 211, 77, .12); background: #101b33; }
+	:global(html[data-appearance='qcu-navy-gold']) .item-details h2,
+	:global(html[data-appearance='qcu-navy-gold']) .item-price strong { color: #f8fafc; }
+	:global(html[data-appearance='qcu-navy-gold']) .item-details p,
+	:global(html[data-appearance='qcu-navy-gold']) .item-details code,
+	:global(html[data-appearance='qcu-navy-gold']) .item-price span { color: #aab8cf; }
+	:global(html[data-appearance='qcu-navy-gold']) .item-details .stock-note { color: #e6c46e; font-size: .68rem; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-quantity-control { border-color: rgba(252, 211, 77, .18); background: #101b33; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-quantity-control button { color: #f4c95d; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-quantity-control button:hover { background: rgba(252, 211, 77, .1); }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-quantity-control button:disabled { color: #64748b; cursor: not-allowed; }
+	:global(html[data-appearance='qcu-navy-gold']) .cart-quantity-control span { border-color: rgba(252, 211, 77, .15); color: #f8fafc; }
+	:global(html[data-appearance='qcu-navy-gold']) .item-remove { border-color: rgba(252, 211, 77, .16); color: #cbd5e1; }
 	@media (max-width: 700px) {
 		.cart-item { grid-template-columns: 1.1rem 4.25rem minmax(0, 1fr); gap: 0.7rem; padding: 0.75rem; }
 		.item-select { width: 1.1rem; height: 4.25rem; }

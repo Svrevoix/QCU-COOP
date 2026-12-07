@@ -3,11 +3,10 @@
 </script>
 
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { addToCart } from '$lib/cart';
 	import { onMount } from 'svelte';
 	import type { Product, ProductCategory } from '$lib/products';
+	import { initializeProductStocks, productStocks } from '$lib/cart';
 	let { data } = $props();
 	import { productThumbnailClasses } from '$lib/productPresentation';
 	const productGridSkeletons = Array.from({ length: 8 }, (_, index) => index);
@@ -71,8 +70,6 @@
 	let featuredTrack = $state<HTMLDivElement>();
 	let featuredInteractionPaused = $state(false);
 	let featuredInteractionTimer: ReturnType<typeof setTimeout> | undefined;
-	let featuredAddedProductId = $state<string | null>(null);
-	let featuredAddResetTimer: ReturnType<typeof setTimeout> | undefined;
 	let catalogProducts = $state<Product[]>([]);
 	let catalogLoading = $state(true);
 	let catalogError = $state(false);
@@ -87,13 +84,20 @@
 			...categoryProducts.filter((product) => !product.image)
 		];
 	});
-	let visibleProducts = $derived(discoveredProducts.slice(0, 10));
+	let visibleProductLimit = $state(10);
+	let visibleProducts = $derived(discoveredProducts.slice(0, visibleProductLimit));
 	let featuredProducts = $derived.by(() => {
 		const available = catalogProducts.filter((product) => product.featured);
 		return (available.length ? available : catalogProducts).slice(0, 8);
 	});
 
 	const productPrice = (product: Product) => product.price ?? product.variants?.[0]?.price;
+	const availableStock = (product: Product) => $productStocks[product.id] ?? product.stock;
+	const isLowStock = (product: Product) => {
+		const stock = availableStock(product);
+		return stock !== undefined && stock > 0 &&
+			(product.reorderLevel !== undefined ? stock <= product.reorderLevel : Boolean(product.lowStock));
+	};
 	const formatPrice = (product: Product) => {
 		const price = productPrice(product);
 		return price === undefined ? 'Price to be set' : `₱${price.toFixed(2)}`;
@@ -105,36 +109,6 @@
 	function pauseFeatured() {
 		featuredInteractionPaused = true;
 		if (featuredInteractionTimer) clearTimeout(featuredInteractionTimer);
-	}
-
-	function addFeaturedProduct(product: Product) {
-		const price = productPrice(product);
-		if (price === undefined) return;
-		if (!page.data.user?.profileId) {
-			void goto(`/login?next=${encodeURIComponent(productHref(product))}`);
-			return;
-		}
-
-		const namedOptions = product.name.match(/\(([^)]+)\)$/)?.[1];
-		const variant =
-			product.name === 'Alcohol' ? 'Ethyl' : namedOptions?.split(',')[0]?.trim() || 'One size';
-		const selectedVariant = product.variants?.[0];
-		addToCart({
-			productId: product.id,
-			name: product.name,
-			image: product.image,
-			variant,
-			sku: selectedVariant?.sku ?? product.sku,
-			unitPrice: selectedVariant?.price ?? price,
-			category: product.category
-		});
-
-		featuredAddedProductId = product.id;
-		if (featuredAddResetTimer) clearTimeout(featuredAddResetTimer);
-		featuredAddResetTimer = setTimeout(() => {
-			featuredAddedProductId = null;
-			featuredAddResetTimer = undefined;
-		}, 1600);
 	}
 
 	function resumeFeaturedSoon() {
@@ -162,6 +136,7 @@
 			.then((catalog: { products: Product[] }) => {
 				if (!active) return;
 				catalogProducts = catalog.products;
+				initializeProductStocks(catalog.products);
 				randomizedProducts = shuffleProducts(catalog.products);
 				catalogLoading = false;
 			})
@@ -244,11 +219,12 @@
 		window.addEventListener('pageshow', replayReveals);
 		let animationFrame = 0;
 		let previousFrameTime = 0;
+		let slideSpeed = 0;
 		const slideFeatured = (timestamp: number) => {
 			const track = featuredTrack;
 			const elapsed = previousFrameTime ? Math.min(timestamp - previousFrameTime, 32) : 0;
 			previousFrameTime = timestamp;
-			if (
+			const shouldSlide = Boolean(
 				track &&
 				!catalogLoading &&
 				featuredProducts.length > 0 &&
@@ -257,7 +233,11 @@
 				!(window.matchMedia('(hover: hover)').matches && track.matches(':hover')) &&
 				!track.matches(':focus-within') &&
 				document.visibilityState === 'visible'
-			) {
+			);
+			const targetSpeed = shouldSlide ? 30 : 0;
+			const speedEase = 1 - Math.exp(-elapsed / (shouldSlide ? 900 : 220));
+			slideSpeed += (targetSpeed - slideSpeed) * speedEase;
+			if (track && slideSpeed > 0.1) {
 				const loopStart = track.children[featuredProducts.length] as HTMLElement | undefined;
 				const loopWidth = loopStart
 					? loopStart.getBoundingClientRect().left -
@@ -265,7 +245,7 @@
 						track.scrollLeft
 					: 0;
 				if (loopWidth > 0) {
-					track.scrollLeft += elapsed * 0.03;
+					track.scrollLeft += (elapsed * slideSpeed) / 1000;
 					if (track.scrollLeft >= loopWidth) track.scrollLeft %= loopWidth;
 				}
 			}
@@ -277,7 +257,6 @@
 			window.removeEventListener('pageshow', replayReveals);
 			window.cancelAnimationFrame(animationFrame);
 			if (featuredInteractionTimer) clearTimeout(featuredInteractionTimer);
-			if (featuredAddResetTimer) clearTimeout(featuredAddResetTimer);
 			restoreScrollSettings();
 		};
 	});
@@ -292,35 +271,35 @@
 </svelte:head>
 
 <main class="shop-page mx-auto max-w-7xl pt-6 pb-20">
-	<header class="shop-heading shop-reveal mx-auto w-full max-w-5xl px-6 sm:px-8 lg:px-10">
-		{#if selectedCategory}
+	{#if selectedCategory}
+		<header class="shop-heading shop-reveal mx-auto w-full max-w-5xl px-6 sm:px-8 lg:px-10">
 			<a href="/shop" class="shop-breadcrumb">
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
 				Back to shop
 			</a>
-		{/if}
-		<p class="shop-eyebrow">{selectedCategory ? 'Browse category' : 'QCU COOP STORE'}</p>
-		<h1 class="text-[#0C2340] dark:text-white">{selectedCategory ? selectedCategory.label : 'Shop at QCU COOP'}</h1>
-		<p class="shop-subtitle text-[#3B5578] dark:text-slate-400">
-			{selectedCategory
-				? categoryDescriptions[selectedCategory.id]
-				: 'Select your items and create an order request to present at the counter.'}
-		</p>
-	</header>
+			<p class="shop-eyebrow">Browse category</p>
+			<h1 class="text-[#0C2340] dark:text-white">{selectedCategory.label}</h1>
+			<p class="shop-subtitle text-[#3B5578] dark:text-slate-400">
+				{categoryDescriptions[selectedCategory.id]}
+			</p>
+		</header>
+	{/if}
 
 	{#if !selectedCategory}
 		<section class="shop-section featured-section shop-reveal" aria-labelledby="featured-title">
-			<div class="featured-content mx-auto max-w-7xl">
-				<div class="section-heading px-6 sm:px-8 lg:px-10">
+			<div class="featured-content mx-auto max-w-5xl">
+				<div class="section-heading featured-heading px-6 sm:px-8 lg:px-10">
 					<div>
-						<p class="shop-eyebrow">Handpicked for campus</p>
-						<h2 id="featured-title" class="text-[#0C2340] dark:text-white">Featured items</h2>
+						<p class="featured-shop-pill">SHOP</p>
+						<h2 id="featured-title"><span>Featured</span> <span>items</span></h2>
+						<p class="featured-subtitle">
+							Eight picks from around the co-op, sliding by. Hover to pause, tap any card for details.
+						</p>
 					</div>
-					<span class="section-count">{featuredProducts.length} picks</span>
 				</div>
 				<div class="featured-mask">
 					<div
-						class="featured-track mx-auto max-w-7xl px-6 sm:px-8 lg:px-10"
+						class="featured-track mx-auto max-w-5xl px-6 sm:px-8 lg:px-10"
 						bind:this={featuredTrack}
 						role="region"
 						aria-label="Featured products"
@@ -329,17 +308,32 @@
 						onpointercancel={resumeFeaturedSoon}
 					>
 						{#each [...featuredProducts, ...featuredProducts] as product, index (`${product.id}-${index}`)}
+							{@const stock = availableStock(product)}
+							{@const lowStock = isLowStock(product)}
 							<article
-								class="featured-card group w-[235px] shrink-0 sm:w-[250px]"
+								class="featured-card group w-[215px] shrink-0 sm:w-[225px]"
 								aria-hidden={index >= featuredProducts.length}
 							>
 								<div class="featured-topline">
 									<span class="featured-category">{categoryLabel(product.category)}</span>
-									<span class="featured-stock"><span aria-hidden="true"></span>In stock</span>
+									<span
+										class="featured-stock"
+										class:stock-low={lowStock}
+										class:stock-out={stock !== undefined && stock <= 0}
+									>
+										<span aria-hidden="true"></span>
+										{#if stock !== undefined && stock <= 0}
+											Out of stock
+										{:else if lowStock && stock !== undefined}
+											Low stock · {stock} left
+										{:else}
+											In stock
+										{/if}
+									</span>
 								</div>
 								<a
 									class="featured-main"
-									href={productHref(product)}
+									href={productPreviewHref(product)}
 									tabindex={index >= featuredProducts.length ? -1 : undefined}
 								>
 									<div
@@ -365,28 +359,29 @@
 									</div>
 									<div class="featured-info">
 										<h3>{cleanFeaturedTitle(product.name)}</h3>
-										<p>{featuredMetadata(product)}</p>
+										<p>{product.description?.trim() || featuredMetadata(product)}</p>
 									</div>
 								</a>
 								<div class="featured-footer">
 									<strong>{formatPrice(product)}</strong>
 									{#if productPrice(product) === undefined}
-										<button type="button" class="featured-add" disabled>Check at Coop</button>
+										<button type="button" class="featured-select" disabled>Check at Coop</button>
 									{:else if page.data.user}
-										<button
-											type="button"
-											class="featured-add button-primary"
+										<a
+											class="featured-select"
+											href={productPreviewHref(product)}
 											tabindex={index >= featuredProducts.length ? -1 : undefined}
-											aria-live="polite"
-											aria-label={featuredAddedProductId === product.id
-												? `${product.name} added to cart`
-												: `Add ${product.name} to cart`}
-											onclick={() => addFeaturedProduct(product)}
 										>
-											{featuredAddedProductId === product.id ? 'Added' : '+ Add'}
-										</button>
+											Select product
+										</a>
 									{:else}
-										<a class="button-secondary login-to-shop" href="/login?redirect=%2Fshop" tabindex={index >= featuredProducts.length ? -1 : undefined}>Login to shop</a>
+										<a
+											class="featured-select"
+											href="/login?redirect=%2Fshop"
+											tabindex={index >= featuredProducts.length ? -1 : undefined}
+										>
+											Login to shop
+										</a>
 									{/if}
 								</div>
 							</article>
@@ -397,15 +392,12 @@
 		</section>
 
 		<section
-			class="shop-section shop-reveal mx-auto w-full max-w-5xl px-6 sm:px-8 lg:px-10"
+			class="shop-section shop-reveal category-section mx-auto w-full max-w-5xl px-6 sm:px-8 lg:px-10"
 			aria-labelledby="categories-title"
 		>
-			<div class="section-heading">
-				<div>
-					<p class="shop-eyebrow">Find what you need</p>
-					<h2 id="categories-title">Shop by category</h2>
-				</div>
-				<a class="button-secondary shop-view-all" href={page.data.user ? '/products' : '/login?redirect=%2Fshop'}>View all products</a>
+			<div class="section-heading category-heading">
+				<h2 id="categories-title">Shop by category</h2>
+				<a class="button-secondary shop-view-all category-view-all" href="#discover-title">View all products</a>
 			</div>
 			<nav class="category-row" aria-label="Shop product categories">
 				{#each categories as category}
@@ -513,6 +505,8 @@
 		{:else if visibleProducts.length}
 			<div class="product-grid">
 				{#each visibleProducts as product (product.id)}
+					{@const stock = availableStock(product)}
+					{@const lowStock = isLowStock(product)}
 					<article class="shop-product-card group">
 						<div class="shop-product-image" class:missing-image={!product.image}>
 							{#if product.image}
@@ -535,10 +529,10 @@
 						</div>
 						<div class="shop-product-info">
 							<span class="product-category-label">{categoryLabel(product.category)}</span>
-							{#if product.stock !== undefined && product.stock <= 0}
+							{#if stock !== undefined && stock <= 0}
 								<span class="stock-badge stock-out">Out of stock</span>
-							{:else if product.lowStock}
-								<span class="stock-badge stock-low">Low stock · {product.stock} left</span>
+							{:else if lowStock && stock !== undefined}
+								<span class="stock-badge stock-low">Low stock · {stock} left</span>
 							{/if}
 							<h3>{product.name}</h3>
 							<div class="product-price-row">
@@ -552,6 +546,8 @@
 								<span class="select-product select-product-disabled" aria-disabled="true"
 									>Check at Coop</span
 								>
+							{:else if stock !== undefined && stock <= 0}
+								<span class="select-product select-product-disabled" aria-disabled="true">Out of stock</span>
 							{:else if page.data.user}
 								<a class="button-primary select-product" href={productPreviewHref(product)}>Select product</a>
 							{:else}
@@ -563,12 +559,13 @@
 			</div>
 			{#if visibleProducts.length < discoveredProducts.length}
 				<div class="show-more-wrap">
-					<a
-						class="button-secondary show-more"
-						href={page.data.user ? (selectedCategory ? `/products?category=${selectedCategory.id}` : '/products') : '/login?redirect=%2Fshop'}
-					>
+							<button
+								type="button"
+								class="button-secondary show-more"
+								onclick={() => (visibleProductLimit += 10)}
+							>
 						See more <span aria-hidden="true">↓</span>
-					</a>
+							</button>
 				</div>
 			{/if}
 		{:else}
@@ -638,6 +635,9 @@
 	.shop-section {
 		margin-top: 2.5rem;
 	}
+	.featured-section {
+		margin-top: 0;
+	}
 	.section-heading {
 		display: flex;
 		align-items: end;
@@ -650,6 +650,40 @@
 		font-size: 1.15rem;
 		font-weight: 850;
 		letter-spacing: -0.02em;
+	}
+	.featured-heading {
+		align-items: flex-start;
+		margin-bottom: 0.75rem;
+	}
+	.featured-shop-pill {
+		display: inline-flex;
+		align-items: center;
+		margin: 0;
+		border: 1px solid #facc15;
+		border-radius: 999px;
+		padding: 0.38rem 1rem;
+		color: #facc15;
+		font-size: 0.72rem;
+		font-weight: 850;
+		letter-spacing: 0.14em;
+		line-height: 1;
+	}
+	.featured-heading h2 {
+		margin: 1.1rem 0 0;
+		color: var(--shop-ink);
+		font-size: clamp(2rem, 4.2vw, 3rem);
+		font-weight: 900;
+		letter-spacing: -0.055em;
+		line-height: 1.05;
+	}
+	.featured-heading h2 span:last-child {
+		color: #fbbf24;
+	}
+	.featured-subtitle {
+		margin: 0.75rem 0 0;
+		color: var(--shop-muted);
+		font-size: 0.9rem;
+		line-height: 1.5;
 	}
 	.section-count,
 	.section-description {
@@ -666,9 +700,35 @@
 		text-decoration: none;
 		white-space: nowrap;
 	}
+	:global(html[data-appearance='qcu-navy-gold']) .shop-page .category-view-all {
+		border: 1px solid rgba(252, 211, 77, 0.85);
+		border-radius: 999px;
+		background: transparent;
+		padding: 0.7rem 1.15rem;
+		color: #f8fafc;
+	}
+	:global(html[data-appearance='qcu-navy-gold']) .shop-page .category-view-all:hover {
+		background: rgba(252, 211, 77, 0.1);
+		color: #fff;
+	}
 	.featured-mask {
+		position: relative;
 		overflow: hidden;
 		padding: 0.65rem 0 1.1rem;
+		-webkit-mask-image: linear-gradient(
+			to right,
+			transparent 0,
+			#000 3rem,
+			#000 calc(100% - 3rem),
+			transparent 100%
+		);
+		mask-image: linear-gradient(
+			to right,
+			transparent 0,
+			#000 3rem,
+			#000 calc(100% - 3rem),
+			transparent 100%
+		);
 	}
 	.featured-track {
 		display: flex;
@@ -696,6 +756,7 @@
 		box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 		transform-origin: center center;
 		transition: all 300ms ease;
+		min-height: 26rem;
 	}
 	.featured-card:hover,
 	.featured-card:active,
@@ -718,10 +779,10 @@
 		min-width: 0;
 		overflow: hidden;
 		border-radius: 999px;
-		border: 1px solid rgba(125, 211, 252, 0.7);
-		background: #e0f2fe;
+		border: 1px solid rgba(234, 179, 8, 0.8);
+		background: rgba(254, 243, 199, 0.9);
 		padding: 0.125rem 0.5rem;
-		color: #1d4ed8;
+		color: #854d0e;
 		font-size: 0.6875rem;
 		font-weight: 500;
 		text-overflow: ellipsis;
@@ -732,8 +793,12 @@
 		flex: 0 0 auto;
 		align-items: center;
 		gap: 0.4rem;
-		color: var(--shop-muted);
+		border-radius: 999px;
+		background: #dcfce7;
+		padding: 0.22rem 0.55rem;
+		color: #166534;
 		font-size: 0.6875rem;
+		font-weight: 750;
 		white-space: nowrap;
 	}
 	.featured-stock span {
@@ -742,6 +807,22 @@
 		border-radius: 50%;
 		background: #22c55e;
 		box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.12);
+	}
+	.featured-stock.stock-low {
+		background: #fff1c2;
+		color: #854d0e;
+	}
+	.featured-stock.stock-low span {
+		background: #f59e0b;
+		box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.14);
+	}
+	.featured-stock.stock-out {
+		background: #fee2e2;
+		color: #b91c1c;
+	}
+	.featured-stock.stock-out span {
+		background: #ef4444;
+		box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14);
 	}
 	.featured-image,
 	.shop-product-image {
@@ -754,13 +835,13 @@
 	}
 	.featured-image {
 		width: 100%;
-		height: 180px;
+		height: 160px;
 		flex: 0 0 auto;
 		aspect-ratio: auto;
 		box-sizing: border-box;
-		border: 1px solid #dbeafe;
-		border-radius: 0.75rem;
-		background: rgba(224, 242, 254, 0.8);
+		border: 1px solid rgba(148, 163, 184, 0.2);
+		border-radius: 0.9rem;
+		background: #101d35;
 		padding: 1rem;
 	}
 	.featured-main {
@@ -821,15 +902,15 @@
 	.featured-info h3 {
 		display: -webkit-box;
 		overflow: hidden;
-		min-height: 3.5rem;
+		min-height: 2.5rem;
 		margin: 0;
 		color: var(--shop-ink);
-		font-size: 0.875rem;
-		font-weight: 700;
-		line-height: 1.25;
+		font-size: 1rem;
+		font-weight: 800;
+		line-height: 1.3;
 		-webkit-box-orient: vertical;
-		line-clamp: 3;
-		-webkit-line-clamp: 3;
+		line-clamp: 2;
+		-webkit-line-clamp: 2;
 	}
 	.featured-info p {
 		display: -webkit-box;
@@ -845,42 +926,62 @@
 	}
 	.featured-footer {
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
+		align-items: stretch;
+		flex-direction: column;
 		gap: 0.5rem;
 		margin-top: auto;
 		border-top: 1px solid rgba(186, 230, 253, 0.5);
-		padding-top: 0.625rem;
+		padding-top: 0.75rem;
 	}
 	.featured-footer strong {
 		color: var(--shop-ink);
-		font-size: 0.875rem;
-		font-weight: 700;
+		font-size: 1.15rem;
+		font-weight: 850;
 	}
-	.featured-add {
-		flex: 0 0 auto;
+	.featured-select {
+		display: inline-flex;
+		width: 100%;
+		min-height: 3rem;
+		align-items: center;
+		justify-content: center;
 		border: 0;
-		border-radius: 0.75rem;
-		background: linear-gradient(to right, #2563eb, #3b82f6, #0ea5e9);
-		padding: 0.25rem 0.625rem;
-		color: #fff;
-		font-size: 0.75rem;
-		font-weight: 600;
+		border-radius: 999px;
+		background: linear-gradient(110deg, #f8d86b, #f5b62e);
+		padding: 0.65rem 1rem;
+		color: #101d35;
+		font-size: 0.9rem;
+		font-weight: 850;
+		text-align: center;
+		text-decoration: none;
 		cursor: pointer;
-		transition: filter 150ms ease, box-shadow 150ms ease;
+		transition: filter 150ms ease, box-shadow 150ms ease, transform 150ms ease;
 	}
-	.featured-add:hover {
+	.featured-select:hover {
 		filter: brightness(1.08);
-		box-shadow: 0 6px 16px rgba(14, 165, 233, 0.25);
+		box-shadow: 0 6px 18px rgba(245, 182, 46, 0.25);
+		transform: translateY(-1px);
 	}
-	.featured-add:disabled {
+	.featured-select:disabled {
 		cursor: not-allowed;
 		opacity: 0.6;
+		transform: none;
 	}
 	.category-row {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
 		gap: 0.8rem;
+	}
+	.category-section {
+		max-width: 64rem;
+	}
+	.category-heading {
+		align-items: center;
+	}
+	.category-heading h2 {
+		margin: 0;
+		font-size: clamp(1.25rem, 2.3vw, 1.8rem);
+		font-weight: 900;
+		letter-spacing: -0.035em;
 	}
 	.category-link {
 		display: grid;
@@ -929,6 +1030,16 @@
 		font-size: 0.63rem;
 		font-weight: 750;
 		line-height: 1.35;
+	}
+	@media (min-width: 900px) {
+		.category-row {
+			grid-template-columns: repeat(8, minmax(0, 1fr));
+		}
+	}
+	@media (max-width: 640px) {
+		.category-row {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
 	}
 	.product-grid {
 		display: grid;
@@ -1089,6 +1200,15 @@
 		font-weight: 850;
 		text-decoration: none;
 	}
+	:global(html[data-appearance='qcu-navy-gold']) .shop-page .show-more {
+		border-color: transparent;
+		background: var(--accent-gradient);
+		color: #101d35;
+	}
+	:global(html[data-appearance='qcu-navy-gold']) .shop-page .show-more:hover {
+		background: var(--accent-gradient-hover);
+		color: #101d35;
+	}
 	.empty-products {
 		border: 1px dashed var(--shop-line);
 		border-radius: 1rem;
@@ -1139,18 +1259,33 @@
 		background: #162038;
 		box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
 	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .featured-card) {
+		border-color: rgba(252, 211, 77, 0.18);
+		background: #16233e;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .featured-card:hover),
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .featured-card:active),
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .featured-card:focus-within) {
+		border-color: rgba(252, 211, 77, 0.48);
+		background: #182743;
+		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+	}
 	:global(html[data-theme='dark'] .shop-page .featured-image) {
 		border-color: rgba(255, 255, 255, 0.1);
 		background: rgba(30, 41, 59, 0.85);
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .featured-image) {
+		border-color: rgba(252, 211, 77, 0.1);
+		background: #101d35;
 	}
 	:global(html[data-theme='dark'] .shop-page .featured-info h3),
 	:global(html[data-theme='dark'] .shop-page .featured-footer strong) {
 		color: #fff;
 	}
 	:global(html[data-theme='dark'] .shop-page .featured-category) {
-		border-color: rgba(59, 130, 246, 0.25);
-		background: rgba(23, 37, 84, 0.7);
-		color: #7dd3fc;
+		border-color: rgba(252, 211, 77, 0.55);
+		background: rgba(252, 211, 77, 0.06);
+		color: #facc15;
 	}
 	:global(html[data-theme='dark'] .shop-page .featured-info p) {
 		color: #94a3b8;
@@ -1160,6 +1295,9 @@
 	}
 	:global(html[data-theme='dark'] .shop-page .featured-footer) {
 		border-color: rgba(255, 255, 255, 0.1);
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .featured-footer) {
+		border-color: rgba(252, 211, 77, 0.14);
 	}
 	:global(html[data-theme='dark'] .shop-page .category-icon) {
 		border-color: rgba(255, 255, 255, 0.1);
@@ -1171,6 +1309,40 @@
 		border-color: rgba(56, 189, 248, 0.35);
 		background: #1e293b;
 		color: #7dd3fc;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .category-icon),
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .category-label) {
+		box-sizing: border-box;
+		width: 4.5rem;
+		height: 4.5rem;
+		border: 1px solid rgba(255, 255, 255, 0.14);
+		border-radius: 1.2rem;
+		background: #16213f;
+		color: #ffca28;
+		box-shadow: none;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .category-icon) {
+		transform: none;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .category-icon svg) {
+		width: 1.9rem;
+		height: 1.9rem;
+		stroke-width: 1.9;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .category-label) {
+		display: grid;
+		max-width: none;
+		place-items: center;
+		padding: 0.4rem;
+		font-size: 0.75rem;
+		font-weight: 800;
+		line-height: 1.2;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .category-link:hover .category-icon),
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .category-link:focus-visible .category-icon) {
+		border-color: rgba(252, 211, 77, 0.5);
+		background: #1b2949;
+		color: #ffca28;
 	}
 	:global(html[data-theme='dark'] .shop-page .shop-product-card) {
 		border-color: rgba(255, 255, 255, 0.1);
@@ -1260,8 +1432,24 @@
 			animation: none;
 		}
 	}
-	:global(html[data-theme='dark'] .shop-page .featured-add:not(:disabled)) {
-		background: linear-gradient(to right, #2563eb, #6366f1, #0ea5e9);
+	:global(html[data-theme='dark'] .shop-page .featured-select:not(:disabled)) {
+		background: linear-gradient(110deg, #f8d86b, #f5b62e);
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .shop-eyebrow) {
+		border: 0 !important;
+		background: transparent !important;
+		color: #facc15 !important;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .shop-breadcrumb) {
+		color: #f4d477 !important;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .shop-breadcrumb:hover) {
+		color: #ffe27d !important;
+	}
+	:global(html[data-appearance='qcu-navy-gold'] .shop-page .product-category-label) {
+		border: 1px solid rgba(252, 211, 77, 0.3);
+		background: rgba(252, 211, 77, 0.08);
+		color: #f4c95d;
 	}
 	@media (min-width: 600px) {
 		.category-row {
@@ -1295,6 +1483,20 @@
 			height: 3.2rem;
 		}
 	}
+	@media (max-width: 700px) {
+		:global(html[data-appearance='qcu-navy-gold'] .shop-page .category-icon),
+		:global(html[data-appearance='qcu-navy-gold'] .shop-page .category-label) {
+			width: 4.25rem;
+			height: 4.25rem;
+		}
+		:global(html[data-appearance='qcu-navy-gold'] .shop-page .category-icon svg) {
+			width: 1.55rem;
+			height: 1.55rem;
+		}
+		:global(html[data-appearance='qcu-navy-gold'] .shop-page .category-label) {
+			font-size: 0.65rem;
+		}
+	}
 	@media (prefers-reduced-motion: reduce) {
 		:global(.shop-page .shop-reveal.reveal-pending) {
 			opacity: 1;
@@ -1302,7 +1504,7 @@
 			transition: none;
 		}
 		.featured-card,
-		.featured-add,
+		.featured-select,
 		.category-icon,
 		.shop-product-card,
 		.select-product {

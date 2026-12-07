@@ -73,15 +73,26 @@
 
 <style>
 	:global(html:has(.cashier-layout)) {
-		font-size: 17.5px;
+		font-size: 16px !important;
 	}
 
 	.cashier-layout {
+		--cashier-accent-foreground: #fff;
+		--cashier-chart-accent: #3b82f6;
+		--cashier-chart-secondary: #22c55e;
+		--cashier-chart-track: #dbe4ee;
 		display: flex;
 		min-height: 100dvh;
 		background: var(--bg-gradient);
 		color: var(--text-primary);
-		font-family: 'Montserrat', sans-serif;
+		font-family: 'Plus Jakarta Sans', sans-serif;
+	}
+
+	:global(html[data-appearance='qcu-navy-gold'] .cashier-layout) {
+		--cashier-accent-foreground: #14223d;
+		--cashier-chart-accent: #e5b64f;
+		--cashier-chart-secondary: #b78627;
+		--cashier-chart-track: #344763;
 	}
 
 	.cashier-sidebar {
@@ -103,8 +114,8 @@
 	}
 
 	.cashier-layout.collapsed .cashier-sidebar {
-		width: 4.5rem;
-		flex-basis: 4.5rem;
+		width: 5rem;
+		flex-basis: 5rem;
 		padding: 0.65rem 0.5rem;
 	}
 
@@ -196,7 +207,7 @@
 
 	:global(html[data-appearance] .register-shell .add-to-order:not(:disabled)) {
 		background: var(--accent-gradient);
-		color: white;
+		color: var(--cashier-accent-foreground);
 	}
 
 	:global(html[data-appearance] .register-shell .add-to-order:hover:not(:disabled)) {
@@ -205,12 +216,488 @@
 
 	:global(html[data-appearance='qcu-navy-gold'] .cashier-navigation .nav-active-indicator) {
 		border: 1px solid var(--accent-border);
-		background: linear-gradient(90deg, #1e325c, #2b4375);
-		box-shadow: 0 8px 18px rgb(2 8 23 / 24%);
+		background: var(--accent-gradient);
+		box-shadow: 0 8px 18px rgb(229 182 79 / 22%);
 	}
 
 	:global(html[data-appearance='qcu-navy-gold'] .cashier-navigation a.active) {
+		color: var(--cashier-accent-foreground);
+	}
+
+	:global(html[data-appearance] .cashier-layout :is(
+		.cashier-topbar,
+		.cashier-mobile-topbar,
+		.cashier-footer,
+		.sales-topbar,
+		.sales-footer,
+		.register-topbar,
+		.register-footer,
+		.account-panel,
+		.profile-details > div,
+		.panel,
+		.kpi-grid article,
+		.sales-metrics article,
+		.sales-panel,
+		.live-clock,
+		.notification-popover,
+		.order-panel,
+		.product-card,
+		.register-dialog,
+		.register-filter-panel,
+		.pickup-orders
+	)) {
+		border-color: var(--card-border) !important;
+		background: var(--card-surface) !important;
+		color: var(--text-primary) !important;
+		backdrop-filter: blur(14px);
+	}
+
+	:global(html[data-appearance] .cashier-layout :is(
+		.cashier-topbar h1,
+		.sales-topbar h1,
+		.cashier-title,
+		.account-panel h2,
+		.account-name,
+		.account-panel h3,
+		.settings-section h3,
+		.password-section h3,
+		.panel h2,
+		.panel-heading h2,
+		.kpi-grid strong,
+		.sales-metrics article > strong,
+		.register-topbar h1,
+		.products-heading h2,
+		.order-heading h2,
+		.product-card h3,
+		.product-price,
+		.cart-item-top h3,
+		.cart-item-top > strong,
+		.totals strong,
+		.grand-total,
+		.dialog-heading h2,
+		.settings-row,
+		.profile-details dd,
+		.cashier-name,
+		td strong,
+		.category-legend strong
+	)) {
+		color: var(--text-primary) !important;
+	}
+
+	:global(html[data-appearance] .cashier-layout :is(
+		.cashier-topbar p,
+		.sales-topbar p,
+		.cashier-subtitle,
+		.account-role,
+		.profile-details dt,
+		.password-form label,
+		.preview-field,
+		.settings-section,
+		.password-section,
+		.panel-heading p,
+		.kpi-grid span,
+		.kpi-grid em,
+		.sales-metrics article > span,
+		.sales-metrics small,
+		.y-axis,
+		.x-axis,
+		.category-legend > div,
+		.category-legend strong,
+		.topbar-title p,
+		.product-variant,
+		.product-category,
+		.product-footer,
+		.cart-item-top p,
+		.totals > div,
+		.register-dialog p,
+		.discount-note,
+		td
+	)) {
+		color: var(--text-muted) !important;
+	}
+
+	:global(html[data-appearance] .cashier-layout :is(
+		.date-chip,
+		.icon-button,
+		.cashier-mobile-menu-button,
+		.mobile-menu-button,
+		.appearance-button,
+		.avatar-preview,
+		.product-search,
+		.customer-control,
+		.customer-button,
+		.cart-item,
+		.quantity-control,
+		.quantity-control button,
+		.table-actions select,
+		.export-button,
+		.period-tabs button,
+		.filter-trigger,
+		.filter-options button:not(.active),
+		.register-dialog input,
+		.password-input-wrap input,
+		.visibility-toggle,
+		.hold-button,
+		.restore-order
+	)) {
+		border-color: var(--card-border) !important;
+		background-color: var(--image-surface) !important;
+		color: var(--text-primary) !important;
+	}
+
+	:global(html[data-appearance] .cashier-layout :is(
+		.add-to-order:not(:disabled),
+		.charge-button:not(:disabled),
+		.member-button,
+		.period-tabs button.active,
+		.save-password-button,
+		.topbar-avatar,
+		.avatar,
+		.cashier-avatar,
+		.avatar-edit-badge,
+		.filter-options button.active,
+		.pickup-charge:not(:disabled)
+	)) {
+		border-color: var(--accent-border) !important;
+		background: var(--accent-gradient) !important;
+		color: var(--cashier-accent-foreground) !important;
+	}
+
+	:global(html[data-appearance] .cashier-layout :is(
+		.add-to-order:hover:not(:disabled),
+		.charge-button:hover:not(:disabled),
+		.member-button:hover,
+		.period-tabs button.active:hover,
+		.save-password-button:hover,
+		.avatar-edit-badge:hover,
+		.filter-options button.active:hover,
+		.pickup-charge:hover:not(:disabled)
+	)) {
+		background: var(--accent-gradient-hover) !important;
+	}
+
+	:global(html[data-appearance] .cashier-layout :is(
+		.add-to-order:disabled,
+		.charge-button:disabled,
+		.pickup-charge:disabled
+	)) {
+		border-color: var(--card-border);
+		background: var(--image-surface);
+		color: var(--text-muted);
+		cursor: not-allowed;
+		opacity: 0.62;
+	}
+
+	:global(html[data-appearance] .cashier-layout :is(
+		.product-search input,
+		.payment-label input,
+		.password-input-wrap input
+	)) {
+		border-color: var(--card-border) !important;
+		background: var(--image-surface) !important;
+		color: var(--text-primary) !important;
+	}
+
+	:global(html[data-appearance] .cashier-layout :is(
+		.product-search input,
+		.payment-label input,
+		.password-input-wrap input
+	)::placeholder) {
+		color: var(--text-muted);
+		opacity: 0.75;
+	}
+
+	:global(html[data-appearance] .cashier-layout :is(
+		.product-search input,
+		.payment-label input,
+		.password-input-wrap input
+	):focus-visible),
+	:global(html[data-appearance] .cashier-layout :is(
+		button,
+		a,
+		select
+	):focus-visible) {
+		outline: 2px solid var(--accent-border);
+		outline-offset: 2px;
+	}
+
+	:global(html[data-appearance] .cashier-layout :is(
+		.table-wrap th,
+		.table-wrap td,
+		.profile-details > div,
+		.filter-panel-heading,
+		.filter-category-section,
+		.filter-panel-footer
+	)) {
+		border-color: var(--card-border) !important;
+	}
+
+	:global(html[data-appearance] .cashier-layout .table-wrap th) {
+		background: var(--image-surface) !important;
+		color: var(--text-muted) !important;
+	}
+
+	:global(html[data-appearance] .cashier-layout .sales-line) {
+		stroke: var(--cashier-chart-accent);
+	}
+
+	:global(html[data-appearance] .cashier-layout .sales-point) {
+		fill: var(--cashier-chart-accent);
+		stroke: var(--card-surface);
+	}
+
+	:global(html[data-appearance] .cashier-layout .donut) {
+		background:
+			radial-gradient(var(--card-surface) 55%, transparent 56%),
+			conic-gradient(
+				var(--cashier-chart-accent) 0 68%,
+				var(--cashier-chart-secondary) 68% 92%,
+				var(--cashier-chart-track) 92% 100%
+			);
+	}
+
+	:global(html[data-appearance] .cashier-layout .sales-content .category-legend > div) {
+		border: 1px solid var(--card-border);
+		background: var(--image-surface);
+		color: var(--text-primary);
+	}
+
+	:global(html[data-appearance] .cashier-layout .category-legend i) {
+		background: var(--cashier-chart-accent);
+	}
+
+	:global(html[data-appearance] .cashier-layout .category-legend .services i) {
+		background: var(--cashier-chart-secondary);
+	}
+
+	:global(html[data-appearance] .cashier-layout .category-legend .other i) {
+		background: var(--cashier-chart-track);
+	}
+
+	:global(html[data-appearance='qcu-navy-gold'] .cashier-layout .cashier-footer a),
+	:global(html[data-appearance='qcu-navy-gold'] .cashier-layout .sales-footer a) {
 		color: #fcd34d;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(
+		p,
+		th,
+		td,
+		label,
+		button,
+		input,
+		select,
+		textarea,
+		.cashier-navigation a
+	)) {
+		font-size: max(0.875rem, 1em) !important;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(
+		span,
+		small,
+		em,
+		time,
+		dt,
+		dd,
+		.sidebar-label,
+		.brand-copy small,
+		.sidebar-footer-copy small,
+		.cashier-avatar,
+		.cashier-eyebrow,
+		.cashier-topbar p,
+		.sales-topbar p,
+		.topbar-title p,
+		.date-chip,
+		.live-clock-label,
+		.live-indicator,
+		.kpi-grid span,
+		.kpi-grid em,
+		.sales-metrics article > span,
+		.sales-metrics small,
+		.trend-badge,
+		.y-axis,
+		.x-axis,
+		.category-legend > div,
+		.product-count,
+		.product-category,
+		.product-variant,
+		.product-footer,
+		.stock-badge,
+		.filter-summary,
+		.discount-note,
+		.cart-heading,
+		.cart-item-top p,
+		.remove-item,
+		.empty-cart,
+		.totals > div,
+		.register-state,
+		.pickup-order-copy,
+		.pickup-order-actions,
+		.type,
+		.log-status,
+		.notification-popover,
+		.password-status,
+		.appearance-selector
+	)) {
+		font-size: 0.75rem !important;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(
+		.cashier-topbar,
+		.sales-topbar,
+		.register-topbar,
+		.cashier-mobile-topbar
+	)) {
+		min-height: 4rem;
+		padding-inline: 1.5rem;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(
+		.cashier-topbar h1,
+		.sales-topbar h1,
+		.register-topbar h1,
+		.account-panel h2,
+		.account-panel h3,
+		.password-section h3,
+		.panel h2,
+		.panel-heading h2,
+		.products-heading h2,
+		.order-heading h2,
+		.dialog-heading h2,
+		.filter-panel-heading h2,
+		.filter-category-section h3,
+		.filter-subcategory h3
+	)) {
+		font-size: 1.25rem !important;
+		line-height: 1.25;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(
+		.cashier-navigation .nav-label,
+		.add-to-order span,
+		.charge-button span,
+		.hold-button,
+		.customer-button,
+		.filter-options button,
+		.filter-trigger,
+		.pickup-charge,
+		.cashier-name,
+		.sidebar-footer-copy strong,
+		.settings-row span,
+		.grand-total span,
+		.cart-item-top > strong,
+		.quantity-control strong,
+		.empty-cart strong,
+		.empty-cart span,
+		.pickup-orders summary,
+		.pickup-orders summary strong,
+		.pickup-order-copy > strong,
+		.pickup-order-actions > strong,
+		.notification-popover strong
+	)) {
+		font-size: 0.875rem !important;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(
+		.toast,
+		.pos-error,
+		.pos-success,
+		.change-due,
+		.empty-products,
+		.member-list strong,
+		.totals > div:not(.grand-total) strong
+	)) {
+		font-size: 0.875rem !important;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(.product-card h3, .cart-item-top h3)) {
+		font-size: 1rem !important;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout .profile-details dd) {
+		font-size: 1rem !important;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout .product-price) {
+		color: var(--cashier-chart-accent) !important;
+		font-size: 1.125rem !important;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout .cashier-title) {
+		font-size: clamp(1.875rem, 2.4vw, 2.25rem) !important;
+		line-height: 1.1;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(.kpi-grid article, .sales-metrics article)) {
+		min-height: 132px;
+		padding: 1.5rem !important;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(.kpi-grid strong, .sales-metrics article > strong)) {
+		font-size: clamp(1.875rem, 2vw, 2.25rem) !important;
+		line-height: 1.1;
+		font-variant-numeric: tabular-nums;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout .panel) {
+		padding: 1.5rem;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout .cashier-title-row) {
+		margin-bottom: 1.5rem;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout .table-wrap :is(th, td)) {
+		padding: 1rem 1.5rem !important;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(.cashier-footer, .sales-footer, .register-footer)) {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		box-sizing: border-box;
+		min-height: 4rem;
+		margin-top: auto;
+		border-top: 1px solid var(--card-border);
+		background: var(--card-surface);
+		color: var(--text-muted);
+		padding: 1rem 2rem !important;
+		font-size: 0.75rem !important;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(.cashier-footer, .sales-footer, .register-footer) *) {
+		font-size: 0.75rem !important;
+		line-height: 1.5;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(.cashier-footer, .sales-footer, .register-footer) > span:last-child) {
+		display: flex;
+		gap: 0.75rem;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(.password-input-wrap input, .payment-label input)) {
+		min-height: 3rem;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout .save-password-button) {
+		min-height: 3rem;
+		padding: 0.75rem 1rem;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout .appearance-trigger) {
+		min-height: 3rem;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout .cashier-footer a),
+	:global(html:has(.cashier-layout) .cashier-layout .sales-footer a),
+	:global(html:has(.cashier-layout) .cashier-layout .register-footer a) {
+		color: var(--text-muted);
+		text-decoration: none;
+	}
+
+	:global(html:has(.cashier-layout) .cashier-layout :is(.settings-section, .password-section)) {
+		border-color: var(--card-border) !important;
 	}
 
 	@media (max-width: 760px) {
@@ -260,6 +747,28 @@
 
 		.cashier-layout-content {
 			width: 100%;
+		}
+
+		:global(html:has(.cashier-layout) .cashier-layout :is(.cashier-footer, .sales-footer, .register-footer)) {
+			align-items: flex-start;
+			flex-direction: column;
+			gap: 0.5rem;
+			padding: 1rem !important;
+		}
+
+		:global(html:has(.cashier-layout) .cashier-layout :is(.kpi-grid article, .sales-metrics article)) {
+			min-height: 120px;
+			padding: 1rem !important;
+		}
+
+		:global(html:has(.cashier-layout) .cashier-layout :is(.cashier-topbar, .sales-topbar, .register-topbar, .cashier-mobile-topbar)) {
+			padding-inline: 1rem;
+		}
+	}
+
+	@media (min-width: 1024px) {
+		:global(html:has(.cashier-layout) .cashier-layout :is(.cashier-topbar, .sales-topbar, .register-topbar)) {
+			padding-inline: 2rem;
 		}
 	}
 

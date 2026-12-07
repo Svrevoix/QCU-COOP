@@ -222,7 +222,7 @@
 				</section>
 			</div>
 		<footer class="cashier-footer">
-			<span>© {today.getFullYear()} QCU Coop Store · Admin Portal</span>
+			<span>© {today.getFullYear()} QCU Coop Store · Cashier Portal</span>
 			<span>Member pricing and patronage benefits are subject to cooperative policy.</span>
 			<span><a href="/about">Privacy</a><a href="/about">Support</a></span>
 		</footer>
@@ -230,10 +230,6 @@
 </main>
 
 <style>
-	:global(html:has(.cashier-shell)) {
-		font-size: 17.5px;
-	}
-
 	.cashier-shell {
 		--navy: #07152d;
 		--ink: #172b4d;
@@ -243,7 +239,7 @@
 		min-height: 100vh;
 		background: #f3f6fa;
 		color: var(--ink);
-		font-family: 'Montserrat', sans-serif;
+		font-family: 'Plus Jakarta Sans', sans-serif;
 	}
 	.cashier-sidebar {
 		position: sticky;
@@ -274,6 +270,7 @@
 		margin-top: auto;
 	}
 	.cashier-content {
+		--cashier-page-padding: 1.5rem;
 		display: flex;
 		flex: 1;
 		flex-direction: column;
@@ -282,7 +279,7 @@
 		max-width: 100rem;
 		min-width: 0;
 		margin: 0 auto;
-		padding: 0 clamp(1rem, 2vw, 1.5rem);
+		padding: 0 var(--cashier-page-padding);
 	}
 	.cashier-topbar {
 		display: flex;
@@ -290,10 +287,10 @@
 		align-items: center;
 		justify-content: space-between;
 		min-height: 3.7rem;
-		margin: 0 calc(clamp(1rem, 2vw, 1.5rem) * -1) 0.9rem;
+		margin: 0 calc(var(--cashier-page-padding) * -1) 0.9rem;
 		border-bottom: 1px solid #e5e9ef;
 		background: white;
-		padding: 0.45rem clamp(1rem, 2vw, 1.5rem);
+		padding: 0.75rem var(--cashier-page-padding);
 	}
 	.cashier-topbar h1 {
 		margin: 0;
@@ -415,12 +412,12 @@
 		justify-content: space-between;
 		gap: 1rem;
 		min-height: 2.8rem;
-		margin: auto calc(clamp(1rem, 2vw, 1.5rem) * -1) 0;
+		margin: auto calc(var(--cashier-page-padding) * -1) 0;
 		border-top: 1px solid #e5e9ef;
 		background: white;
-		padding: 0.5rem clamp(1rem, 2vw, 1.5rem);
+		padding: 1rem var(--cashier-page-padding);
 		color: #8490a1;
-		font-size: 0.48rem;
+		font-size: 0.75rem;
 	}
 	.cashier-footer > span:last-child {
 		display: flex;
@@ -489,9 +486,9 @@
 	.cashier-title {
 		margin: 0;
 		color: #091b35;
-		font-size: clamp(1.75rem, 3vw, 2.75rem);
+		font-size: clamp(1.875rem, 2.4vw, 2.25rem);
 		letter-spacing: -0.06em;
-		line-height: 0.96;
+		line-height: 1.1;
 		font-weight: 900;
 	}
 	.cashier-subtitle {
@@ -502,8 +499,8 @@
 	.kpi-grid {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 0.85rem;
-		margin-bottom: 1.25rem;
+		gap: 1rem;
+		margin-bottom: 1.5rem;
 	}
 	.kpi-grid article,
 	.panel {
@@ -512,7 +509,8 @@
 		background: white;
 	}
 	.kpi-grid article {
-		padding: 1rem 1.1rem;
+		min-height: 132px;
+		padding: 1.5rem;
 	}
 	.kpi-grid span,
 	.kpi-grid em {
@@ -525,7 +523,7 @@
 		display: block;
 		margin: 0.45rem 0 0.25rem;
 		color: var(--ink);
-		font-size: 1.3rem;
+		font-size: clamp(1.875rem, 2vw, 2.25rem);
 	}
 	.kpi-grid strong small {
 		color: #8796a8;
@@ -599,7 +597,7 @@
 	}
 	table {
 		width: 100%;
-		min-width: 48rem;
+		min-width: 72rem;
 		border-collapse: collapse;
 		text-align: left;
 	}
@@ -613,11 +611,12 @@
 	th,
 	td {
 		border-bottom: 1px solid #edf1f5;
-		padding: 0.75rem 1rem;
+		padding: 1rem 1.5rem;
 	}
+	th,
 	td {
 		color: #687991;
-		font-size: 0.65rem;
+		font-size: 0.875rem;
 	}
 	td strong {
 		color: #233a5d;
@@ -749,6 +748,11 @@
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 	}
+	@media (min-width: 1024px) {
+		.cashier-content {
+			--cashier-page-padding: 2rem;
+		}
+	}
 	@media (max-width: 760px) {
 		.cashier-shell {
 			display: block;
@@ -802,6 +806,9 @@
 		}
 		.cashier-content {
 			padding-top: 0;
+		}
+		.cashier-content {
+			--cashier-page-padding: 1.5rem;
 		}
 	}
 	@media (max-width: 680px) {

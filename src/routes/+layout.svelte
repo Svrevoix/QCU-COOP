@@ -1,45 +1,16 @@
 <script lang="ts">
 	import { onMount, setContext } from 'svelte';
 	import { fade, fly } from 'svelte/transition';
-	import { afterNavigate, goto, onNavigate } from '$app/navigation';
+	import { goto, onNavigate } from '$app/navigation';
 	import './layout.css';
 	import AppearanceSelector from '$lib/components/AppearanceSelector.svelte';
-	import { cartItemCount, cartPieceCount, setCartAccount } from '$lib/cart';
+	import { cartPieceCount, setCartAccount } from '$lib/cart';
 	import { avatarImage } from '$lib/profile';
-	import { productCatalog, type Product, type ProductCategory } from '$lib/products';
 	import { appearance } from '$lib/stores/theme';
 	import favicon from '$lib/assets/favicon.svg';
 	import { page } from '$app/state';
 
 	let { children } = $props();
-	let showMobileMenu = $state(false);
-	let searchQuery = $state('');
-	let searchInput = $state<HTMLInputElement>();
-	let desktopSearchContainer = $state<HTMLFormElement>();
-	let mobileSearchContainer = $state<HTMLFormElement>();
-	let showSearchSuggestions = $state(false);
-	const searchCategoryLabels: Record<ProductCategory, string> = {
-		supplies: 'School & Office',
-		uniforms: 'Uniforms',
-		merchandise: 'QCU Merchandise',
-		food: 'Food & Snacks',
-		care: 'Personal Care',
-		bags: 'Bags & Accessories',
-		textbooks: 'Textbooks',
-		operations: 'Co-op Services'
-	};
-	const apparelSizes = new Set(['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL']);
-	let searchResults = $derived.by(() => {
-		const query = searchQuery.trim().toLowerCase();
-		if (!query) return [];
-
-		return productCatalog.filter((product) => {
-			const codes = [product.sku, ...(product.variants ?? []).map((variant) => variant.sku)].join(' ');
-			const searchableText = `${product.name} ${product.category} ${searchCategoryLabels[product.category]} ${codes}`;
-			return searchableText.toLowerCase().includes(query);
-		}).slice(0, 6);
-	});
-
 	// Fallback identity shown on the avatar badge before any session is authenticated.
 	const placeholderStudentId = '23-1111';
 	let cashierSidebarState = $state({ collapsed: true });
@@ -49,9 +20,6 @@
 	let isAdmin = $derived(page.data.user?.role === 'admin');
 	let isLandingPage = $derived(
 		['/', '/guest', '/student', '/professor'].includes(page.url.pathname)
-	);
-	let isPublicLanding = $derived(
-		(page.url.pathname === '/' || page.url.pathname === '/guest') && !isAuthenticated
 	);
 	let homeHref = $derived(
 		page.data.user?.role === 'student'
@@ -79,36 +47,12 @@
 	let showLogoutConfirmation = $state(false);
 
 	let activeNav = $derived(
-		page.url.pathname === '/' ? 'home' : page.url.pathname.startsWith('/shop') ? 'aisle' : page.url.pathname.startsWith('/products') ? 'product' : 'product'
+		isLandingPage
+			? 'home'
+			: page.url.pathname.startsWith('/shop') || page.url.pathname.startsWith('/products')
+				? 'aisle'
+				: ''
 	);
-
-	function submitSearch() {
-		const query = searchQuery.trim();
-		if (!query) return;
-		showSearchSuggestions = false;
-		showMobileMenu = false;
-		goto(`/products?query=${encodeURIComponent(query)}`);
-	}
-
-	function cleanProductTitle(name: string) {
-		const sizeList = name.match(/\(([^()]*)\)$/)?.[1]?.split(',').map((size) => size.trim());
-		return sizeList?.length && sizeList.every((size) => apparelSizes.has(size))
-			? name.slice(0, name.lastIndexOf('(')).trim()
-			: name;
-	}
-
-	function formatProductPrice(product: Product) {
-		const prices = [product.price, ...(product.variants ?? []).map((variant) => variant.price)]
-			.filter((price): price is number => typeof price === 'number' && Number.isFinite(price));
-		return prices.length ? `₱${Math.min(...prices).toFixed(2)}` : 'Price unavailable';
-	}
-
-	function openSearchResult(product: Product) {
-		showSearchSuggestions = false;
-		searchQuery = '';
-		showMobileMenu = false;
-		goto(`/products?category=${encodeURIComponent(product.category)}&query=${encodeURIComponent(product.name)}&preview=1`);
-	}
 
 	function toggleProfileMenu() {
 		showProfileMenu = !showProfileMenu;
@@ -120,7 +64,6 @@
 
 	function handleLogout() {
 		closeProfileMenu();
-		showMobileMenu = false;
 		showLogoutConfirmation = true;
 	}
 
@@ -131,7 +74,6 @@
 	}
 
 	async function confirmLogout() {
-		searchQuery = '';
 		showLogoutConfirmation = false;
 		await fetch('/logout', { method: 'POST' });
 		await goto('/login', { invalidateAll: true });
@@ -141,13 +83,6 @@
 		const target = event.target as Node;
 		if (showProfileMenu && profileMenuContainer && !profileMenuContainer.contains(target)) {
 			showProfileMenu = false;
-		}
-		if (
-			showSearchSuggestions &&
-			!desktopSearchContainer?.contains(target) &&
-			!mobileSearchContainer?.contains(target)
-		) {
-			showSearchSuggestions = false;
 		}
 	}
 
@@ -166,23 +101,8 @@
 		});
 	});
 
-	afterNavigate(() => {
-		showMobileMenu = false;
-	});
-
 	$effect(() => {
 		if (!showLogoutConfirmation) return;
-
-		const previousOverflow = document.body.style.overflow;
-		document.body.style.overflow = 'hidden';
-
-		return () => {
-			document.body.style.overflow = previousOverflow;
-		};
-	});
-
-	$effect(() => {
-		if (!showMobileMenu) return;
 
 		const previousOverflow = document.body.style.overflow;
 		document.body.style.overflow = 'hidden';
@@ -203,67 +123,10 @@
 	});
 
 </script>
-
-{#snippet searchSuggestions(id: string)}
-	{#if showSearchSuggestions && searchQuery.trim().length > 0}
-		<div
-			id={id}
-			role="listbox"
-			aria-label="Product search suggestions"
-			class="absolute left-0 right-0 top-full z-50 mt-2 max-h-96 overflow-y-auto rounded-2xl border border-sky-200/80 bg-[#F4F9FF] shadow-xl dark:border-white/10 dark:bg-[#162038]"
-		>
-			{#if searchResults.length > 0}
-				{#each searchResults as product (product.id)}
-					{@const image = product.image ?? product.images?.[0]}
-					{@const variantSummary = product.variants?.length
-						? product.variants.length > 1
-							? `${product.variants.length} variants`
-							: product.variants[0]?.sku
-						: product.sku}
-					<button
-						type="button"
-						role="option"
-						aria-label={`View ${cleanProductTitle(product.name)}`}
-						aria-selected="false"
-						onclick={() => openSearchResult(product)}
-						class="flex w-full items-center gap-3 border-b border-sky-100/80 px-3 py-2.5 text-left transition-colors last:border-b-0 hover:bg-sky-100/80 focus-visible:bg-sky-100/80 focus-visible:outline-none dark:border-white/5 dark:hover:bg-slate-800/80 dark:focus-visible:bg-slate-800/80"
-					>
-						<span class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-sky-200/60 bg-sky-100/80 dark:border-white/10 dark:bg-slate-800/85">
-							{#if image}
-								<img
-									src={image.startsWith('/') ? image : `/${image}`}
-									alt=""
-									aria-hidden="true"
-									loading="lazy"
-									class="h-full w-full object-contain p-1"
-								/>
-							{:else}
-								<svg class="h-5 w-5 text-sky-700 dark:text-sky-300" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
-									<path stroke-linecap="round" stroke-linejoin="round" d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z" />
-									<path stroke-linecap="round" stroke-linejoin="round" d="m4.5 7.8 7.5 4.3 7.5-4.3M12 12v8.5" />
-								</svg>
-							{/if}
-						</span>
-						<span class="min-w-0 flex-1">
-							<span class="block truncate text-sm font-semibold text-[#0C2340] dark:text-slate-100">{cleanProductTitle(product.name)}</span>
-							<span class="mt-0.5 block truncate text-xs text-[#3B5578] dark:text-slate-400">{searchCategoryLabels[product.category]}{variantSummary ? ` · ${variantSummary}` : ''}</span>
-						</span>
-						<span class="shrink-0 text-sm font-bold text-blue-700 dark:text-sky-300">{formatProductPrice(product)}</span>
-					</button>
-				{/each}
-			{:else}
-				<p class="px-4 py-4 text-sm text-[#3B5578] dark:text-slate-400">No matching products found</p>
-			{/if}
-		</div>
-	{/if}
-{/snippet}
-
 <svelte:window onkeydown={(event) => {
 	if (event.key === 'Escape') {
 		if (showLogoutConfirmation) closeLogoutConfirmation();
 		if (showProfileMenu) closeProfileMenu();
-		showSearchSuggestions = false;
-		showMobileMenu = false;
 	}
 }} />
 
@@ -278,221 +141,301 @@
 </svelte:head>
 
 <div class={isStorefront ? 'storefront-shell min-h-screen flex flex-col justify-between bg-[#EAF2FC] text-[#0C2340] transition-colors duration-300 dark:bg-[#0B1120] dark:text-slate-100' : ''}>
-{#if page.url.pathname === '/cart'}
-	<header class="cart-shell-header">
-		<div class="cart-header-inner">
-			<a href={homeHref} class="cart-back-button" aria-label="Return to home">
-				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6" /></svg>
-			</a>
-			<div>
-				<p class="cart-header-title">Your cart</p>
-				<p class="cart-header-meta">{$cartItemCount} item{$cartItemCount === 1 ? '' : 's'} &nbsp;&bull;&nbsp; {$cartPieceCount} pcs</p>
-			</div>
-		</div>
-	</header>
-{:else if !page.url.pathname.startsWith('/staff') && !isLandingPage && page.url.pathname !== '/login' && page.url.pathname !== '/orders' && page.url.pathname !== '/history'}
-<header class="site-header {page.url.pathname === '/' ? 'landing-header text-[#0C2340] dark:text-slate-100' : page.url.pathname.startsWith('/shop') ? 'shop-header text-[#0C2340] dark:text-slate-100' : page.url.pathname.startsWith('/products') ? 'catalog-header text-[#0C2340] dark:text-slate-100' : 'bg-[#090D16] text-white shadow-md'} relative z-50">
-	<div class="{isStorefront ? 'w-full max-w-7xl mx-auto px-6 sm:px-10' : 'max-w-6xl mx-auto px-4'} h-16 flex items-center justify-between gap-4">
-		
-		{#if isAuthenticated}
-			<a href={homeHref} class="site-brand inline-flex items-center gap-2 text-xl font-black tracking-wider transition hover:text-blue-300">
-				<img class="h-9 w-9 rounded-lg object-contain dark:hidden" src="/images/logo/qcu_cooplogo-light-mode_bg.png" alt="" aria-hidden="true" />
-				<img class="hidden h-9 w-9 rounded-lg object-contain dark:block" src="/images/logo/qcu_cooplogo-dark-mode_bg.jpeg" alt="" aria-hidden="true" />
-				<span>QCU COOP STORE</span>
-			</a>
-		{:else}
-			<span class="site-brand inline-flex items-center gap-2 text-xl font-black tracking-wider">
-				<img class="h-9 w-9 rounded-lg object-contain dark:hidden" src="/images/logo/qcu_cooplogo-light-mode_bg.png" alt="" aria-hidden="true" />
-				<img class="hidden h-9 w-9 rounded-lg object-contain dark:block" src="/images/logo/qcu_cooplogo-dark-mode_bg.jpeg" alt="" aria-hidden="true" />
-				<span>QCU COOP STORE</span>
-			</span>
-		{/if}
-		{#if !isAdmin && isAuthenticated && !isPublicLanding}
-			<form
-				bind:this={desktopSearchContainer}
-				class="relative mx-4 hidden max-w-md flex-1 sm:block"
-				onsubmit={(event) => { event.preventDefault(); submitSearch(); }}
-			>
-				<input 
-					bind:this={searchInput}
-					type="text" 
-					bind:value={searchQuery}
-					onfocus={() => showSearchSuggestions = true}
-					oninput={() => showSearchSuggestions = true}
-					placeholder="Search essentials, uniforms..." 
-					role="combobox"
-					aria-label="Search products"
-					aria-haspopup="listbox"
-					aria-autocomplete="list"
-					aria-expanded={showSearchSuggestions && searchQuery.trim().length > 0}
-					aria-controls="header-search-results"
-					class="header-search-input w-full rounded-xl border border-sky-200/80 bg-[#F4F9FF] px-4 py-2 pr-10 text-xs text-[#0C2340] outline-none transition placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500/40 dark:border-white/10 dark:bg-[#162038] dark:text-slate-100 dark:placeholder:text-slate-400"
-				/>
-				<div class="pointer-events-none absolute right-3 top-3 text-slate-500 dark:text-slate-400">
-					<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-						<path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-					</svg>
-				</div>
-				{@render searchSuggestions('header-search-results')}
-			</form>
-		{/if}
-
-		<div class="flex items-center gap-3 sm:gap-3.5 font-medium text-sm shrink-0 ml-auto">
-			{#if !isAdmin && !isPublicLanding}
-				<nav class="storefront-nav relative hidden w-44 {isAuthenticated ? 'grid-cols-2' : 'grid-cols-1'} items-center gap-1 rounded-full border border-blue-400/30 bg-blue-900/40 p-1 shadow-inner shadow-black/20 md:grid">
-					<span
-						aria-hidden="true"
-						class="nav-active-indicator"
-						class:shop-active={activeNav === 'aisle'}
-						class:single={!isAuthenticated}
-						class:nav-active={activeNav === 'home' || activeNav === 'aisle'}
-					></span>
-					<a href={homeHref} class="relative z-10 rounded-full px-4 py-2 text-center text-xs transition-colors {activeNav === 'home' ? 'text-blue-900' : 'text-blue-200 hover:text-white'}">
-						Home
-					</a>
-					{#if isAuthenticated}
-						<a href="/shop" class="relative z-10 rounded-full px-4 py-2 text-center text-xs transition-colors {activeNav === 'aisle' ? 'text-blue-900' : 'text-blue-200 hover:text-white'}">
-							Shop
-						</a>
-					{/if}
-				</nav>
-			{/if}
-
-			<AppearanceSelector />
-
-			<!-- Profile trigger: student ID pill sits left of the avatar, which opens the Account/Logout dropdown. -->
-			<!-- Keyed on role+id so the avatar visual force-resets/remounts on every identity change. -->
-			{#if isAuthenticated && !isPublicLanding}
-			{#key `${page.data.user?.role}:${page.data.user?.id}`}
-				<div class="profile-menu-container" bind:this={profileMenuContainer}>
-					<div class="profile-trigger">
-						<span class="student-id-badge" aria-hidden="true">{displayedId}</span>
+{#if !page.url.pathname.startsWith('/staff') && !isLandingPage}
+	<header class="floating-navigation" aria-label="Primary navigation">
+		<a href={homeHref} class="floating-nav-brand" aria-label="QCU Coop Store home">
+			<img class="floating-logo-light" src="/images/logo/qcu_cooplogo-light-mode_bg.png" alt="" aria-hidden="true" />
+			<img class="floating-logo-dark" src="/images/logo/qcu_cooplogo-dark-mode_bg.jpeg" alt="" aria-hidden="true" />
+			<span>COOP STORE</span>
+		</a>
+		<nav class="floating-nav-links" aria-label="Main navigation">
+			<a href={homeHref} class:active={activeNav === 'home'} aria-current={activeNav === 'home' ? 'page' : undefined}>Home</a>
+			<a href="/shop" class:active={activeNav === 'aisle'} aria-current={activeNav === 'aisle' ? 'page' : undefined}>Shop</a>
+		</nav>
+		<div class="floating-nav-actions">
+			{#if isAuthenticated}
+				{#key `${page.data.user?.role}:${page.data.user?.id}`}
+					{#if displayedId}<span class="floating-nav-id">{displayedId}</span>{/if}
+					<div class="profile-menu-container" bind:this={profileMenuContainer}>
 						<button
 							type="button"
-							class="profile-avatar-button border border-sky-300/70 bg-sky-100 text-[#0C2340] transition-colors hover:bg-sky-200/90 dark:border-white/10 dark:bg-[#1E293B] dark:text-sky-100 dark:hover:bg-slate-700"
+							class="profile-avatar-button floating-nav-icon"
 							onclick={toggleProfileMenu}
 							aria-haspopup="menu"
 							aria-expanded={showProfileMenu}
 							aria-label={`Open profile menu. Student ID: ${displayedId}`}
 						>
-							{#if isAdmin}
-								<span class="profile-avatar" aria-hidden="true">
-									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4Z" stroke-linejoin="round"/></svg>
-								</span>
-							{:else if $avatarImage}
-								<img src={$avatarImage} alt="" class="profile-avatar-image" />
-							{:else if !page.url.pathname.startsWith('/staff')}
-								<span class="profile-avatar" aria-hidden="true">
-									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.5"/><path stroke-linecap="round" d="M5 20c1.2-3.6 4.2-5.5 7-5.5s5.8 1.9 7 5.5"/></svg>
-								</span>
-							{/if}
+							<span class="profile-avatar" aria-hidden="true">
+								<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+									<circle cx="12" cy="8" r="4" />
+									<path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+								</svg>
+							</span>
 						</button>
+						{#if showProfileMenu}
+							<div class="profile-dropdown" role="menu" transition:fly={{ y: -6, duration: 150 }}>
+								<a href="/account" role="menuitem" class="profile-dropdown-item" onclick={closeProfileMenu}>
+									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path stroke-linecap="round" d="M5 20c1.2-3.6 4.2-5.5 7-5.5s5.8 1.9 7 5.5"/></svg>
+									<span>Settings</span>
+								</a>
+								<button type="button" role="menuitem" class="profile-dropdown-item logout-item" onclick={handleLogout}>
+									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path stroke-linecap="round" stroke-linejoin="round" d="M16 17l5-5-5-5"/><path stroke-linecap="round" d="M21 12H9"/></svg>
+									<span>Log out</span>
+								</button>
+							</div>
+						{/if}
 					</div>
-
-					{#if showProfileMenu}
-						<div class="profile-dropdown" role="menu" transition:fly={{ y: -6, duration: 150 }}>
-							<a href="/account" role="menuitem" class="profile-dropdown-item" onclick={closeProfileMenu}>
-								<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path stroke-linecap="round" d="M5 20c1.2-3.6 4.2-5.5 7-5.5s5.8 1.9 7 5.5"/></svg>
-								<span>Settings</span>
-							</a>
-
-							<button type="button" role="menuitem" class="profile-dropdown-item logout-item" onclick={handleLogout}>
-								<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path stroke-linecap="round" stroke-linejoin="round" d="M16 17l5-5-5-5"/><path stroke-linecap="round" d="M21 12H9"/></svg>
-								<span>Log out</span>
-							</button>
-						</div>
-					{/if}
-				</div>
-			{/key}
-			{/if}
-
-			{#if isAuthenticated && !isPublicLanding && !isAdmin}
-				<a
-					href="/cart"
-					class="cart-icon-button relative flex h-10 w-10 items-center justify-center rounded-full border border-sky-200/70 bg-sky-100/80 text-[#0C2340] transition-colors hover:bg-sky-200/80 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700/80"
-					aria-label="View Shopping Cart"
-				>
-					<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-						<path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
-					</svg>
-					<span class="cart-count-badge absolute -top-1 -right-1 bg-blue-600 text-white font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center shadow-sm border border-[#090D16]">
-						{$cartPieceCount}
-					</span>
-				</a>
-				<a href="/orders" data-sveltekit-reload class="flex h-10 w-10 items-center justify-center rounded-full border border-sky-200/70 bg-sky-100/80 text-[#0C2340] transition-colors hover:bg-sky-200/80 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700/80" aria-label="Purchase History" title="Purchase History">
-					<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" d="M6 3h12v18l-6-3-6 3V3Z"/><path stroke-linecap="round" d="M9 8h6M9 12h6"/></svg>
-				</a>
-			{/if}
-
-			{#if !isPublicLanding}
-			<button
-				class="mobile-menu-toggle block md:hidden p-2 focus:outline-none hover:bg-zinc-800 rounded-md transition"
-				onclick={() => showMobileMenu = !showMobileMenu}
-				aria-label={showMobileMenu ? 'Close menu' : 'Open menu'}
-				aria-expanded={showMobileMenu}
-				aria-controls="mobile-navigation"
-			>
-				<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-					{#if showMobileMenu}
-						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-					{:else}
-						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
-					{/if}
-				</svg>
-			</button>{/if}
-		</div>
-
-	</div>
-
-	{#if showMobileMenu && !isPublicLanding}
-		<div class="mobile-menu-layer md:hidden">
-			<button
-				class="mobile-menu-backdrop"
-				type="button"
-				aria-label="Close navigation"
-				onclick={() => (showMobileMenu = false)}
-			></button>
-			<nav id="mobile-navigation" class="mobile-menu-panel" aria-label="Mobile navigation">
-			<form
-				bind:this={mobileSearchContainer}
-				class="mobile-menu-search relative"
-				onsubmit={(event) => { event.preventDefault(); submitSearch(); }}
-			>
-				<input 
-					type="text" 
-					bind:value={searchQuery}
-					onfocus={() => showSearchSuggestions = true}
-					oninput={() => showSearchSuggestions = true}
-					placeholder="Search essentials, uniforms..." 
-					role="combobox"
-					aria-label="Search products"
-					aria-haspopup="listbox"
-					aria-autocomplete="list"
-					aria-expanded={showSearchSuggestions && searchQuery.trim().length > 0}
-					aria-controls="mobile-search-results"
-					class="mobile-menu-search-input"
-				/>
-				{@render searchSuggestions('mobile-search-results')}
-			</form>
-
-			{#if isAuthenticated}
-				<a href={homeHref} class="mobile-menu-link" onclick={() => showMobileMenu = false}>Home</a>
-				<a href="/shop" class="mobile-menu-link" onclick={() => showMobileMenu = false}>Shop</a>
-			{/if}
-			{#if isAuthenticated}
-				<a href="/orders" data-sveltekit-reload class="mobile-menu-link" onclick={() => showMobileMenu = false}>Purchase history</a>
+				{/key}
+				{#if !isAdmin}
+					<a href="/cart" data-cart-target class="cart-icon-button floating-nav-icon" aria-label="View shopping cart">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+							<path d="M3 4h2l2.2 11.2a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.6L21 8H6" />
+							<circle cx="10" cy="20" r="1" />
+							<circle cx="18" cy="20" r="1" />
+						</svg>
+						<span data-cart-badge class="cart-count-badge">{$cartPieceCount}</span>
+					</a>
+					<a href="/orders" data-sveltekit-reload class="floating-nav-icon" aria-label="Purchase history" title="Purchase history">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+							<path stroke-linecap="round" d="M6 3h12v18l-6-3-6 3V3Z" />
+							<path stroke-linecap="round" d="M9 8h6M9 12h6" />
+						</svg>
+					</a>
+				{/if}
 			{:else}
-				<a href="/login" class="mobile-menu-link" onclick={() => showMobileMenu = false}>Login</a>
+				<a class="floating-nav-login" href="/login">Log in</a>
 			{/if}
-			<a href="/about" class="mobile-menu-link" onclick={() => showMobileMenu = false}>About</a>
-			
-			</nav>
+			<AppearanceSelector />
 		</div>
-	{/if}
-</header>
+	</header>
 {/if}
 
 <style>
+	.floating-navigation {
+		--floating-nav-bg: #0a1126;
+		--floating-nav-ink: #f3f6ff;
+		--floating-nav-line: rgba(255, 255, 255, 0.15);
+		--floating-nav-surface: #17213f;
+		--floating-nav-accent: #f4ce62;
+		--floating-nav-button: linear-gradient(110deg, #f2b824, #ffe27d, #f2a824);
+		--floating-nav-button-ink: #101d38;
+		position: sticky;
+		top: 0.75rem;
+		z-index: 50;
+		display: flex;
+		box-sizing: border-box;
+		width: max-content;
+		max-width: calc(100% - 1rem);
+		min-height: 3.75rem;
+		align-items: center;
+		gap: 0.4rem;
+		margin: 0.75rem auto;
+		border: 1px solid var(--floating-nav-line);
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--floating-nav-bg) 86%, transparent);
+		padding: 0 0.65rem;
+		color: var(--floating-nav-ink);
+		box-shadow: 0 12px 34px rgba(0, 0, 0, 0.25);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		font-family: 'Plus Jakarta Sans', sans-serif;
+	}
+
+	:global(html[data-appearance='qcu-navy-gold']) .floating-navigation {
+		--floating-nav-bg: #07152d;
+	}
+
+	:global(html[data-appearance='midnight-royal']) .floating-navigation {
+		--floating-nav-bg: #080a20;
+		--floating-nav-ink: #f4f4ff;
+		--floating-nav-line: rgba(190, 196, 255, 0.17);
+		--floating-nav-surface: #11245c;
+		--floating-nav-accent: #8bdcff;
+		--floating-nav-button: linear-gradient(110deg, #635bda, #8bdbff);
+		--floating-nav-button-ink: #090c25;
+	}
+
+	:global(html[data-appearance='campus-sky-mist']) .floating-navigation {
+		--floating-nav-bg: #eff7ff;
+		--floating-nav-ink: #11264d;
+		--floating-nav-line: rgba(59, 106, 159, 0.18);
+		--floating-nav-surface: #ffffff;
+		--floating-nav-accent: #1d5b9e;
+		--floating-nav-button: linear-gradient(110deg, #153d73, #2869a8);
+		--floating-nav-button-ink: #ffffff;
+	}
+
+	.floating-nav-brand {
+		display: flex;
+		flex: 0 0 auto;
+		align-items: center;
+		gap: 0.5rem;
+		padding-right: 0.35rem;
+		color: inherit;
+		font-size: 0.73rem;
+		font-weight: 850;
+		letter-spacing: 0.08em;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+
+	.floating-nav-brand img {
+		width: 3.2rem;
+		height: 2rem;
+		border-radius: 999px;
+		background: var(--floating-nav-surface);
+		object-fit: contain;
+	}
+
+	.floating-logo-dark {
+		display: none;
+	}
+
+	:global(html[data-theme='dark']) .floating-logo-light {
+		display: none;
+	}
+
+	:global(html[data-theme='dark']) .floating-logo-dark {
+		display: block;
+	}
+
+	.floating-nav-links,
+	.floating-nav-actions {
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+	}
+
+	.floating-nav-id {
+		border-radius: 999px;
+		background: var(--floating-nav-button);
+		padding: 0.45rem 0.7rem;
+		color: var(--floating-nav-button-ink);
+		font-size: 0.7rem;
+		font-weight: 800;
+		white-space: nowrap;
+	}
+
+	.floating-nav-links a,
+	.floating-nav-login {
+		display: inline-flex;
+		min-height: 2.5rem;
+		align-items: center;
+		justify-content: center;
+		border-radius: 999px;
+		padding: 0 0.85rem;
+		color: inherit;
+		font-size: 0.75rem;
+		font-weight: 750;
+		text-decoration: none;
+		white-space: nowrap;
+		transition: color 150ms ease, background 150ms ease;
+	}
+
+	.floating-nav-links a:hover,
+	.floating-nav-links a.active,
+	.floating-nav-login {
+		background: var(--floating-nav-button);
+		color: var(--floating-nav-button-ink);
+	}
+
+	.floating-nav-actions {
+		gap: 0.4rem;
+	}
+
+	.floating-nav-icon {
+		position: relative;
+		display: grid;
+		width: 2.5rem;
+		height: 2.5rem;
+		flex: 0 0 2.5rem;
+		place-items: center;
+		border: 1px solid var(--card-border, rgba(255, 255, 255, 0.15));
+		border-radius: 50%;
+		background: transparent;
+		color: inherit;
+		text-decoration: none;
+		transition: border-color 150ms ease, color 150ms ease, transform 150ms ease;
+	}
+
+	.floating-nav-icon:hover {
+		transform: translateY(-1px);
+		border-color: var(--floating-nav-accent);
+		color: var(--floating-nav-accent);
+	}
+
+	.floating-nav-icon svg {
+		width: 1.15rem;
+		height: 1.15rem;
+	}
+
+	.floating-navigation .profile-avatar-button {
+		width: 2.5rem;
+		height: 2.5rem;
+		flex-basis: 2.5rem;
+		overflow: visible;
+		color: inherit;
+	}
+
+	.floating-navigation .profile-avatar svg {
+		width: 1.15rem;
+		height: 1.15rem;
+	}
+
+	.floating-navigation .cart-count-badge {
+		position: absolute;
+		top: -0.25rem;
+		right: -0.25rem;
+		display: grid;
+		min-width: 1.15rem;
+		height: 1.15rem;
+		place-items: center;
+		border: 1px solid var(--floating-nav-bg);
+		border-radius: 999px;
+		background: var(--floating-nav-button);
+		padding: 0 0.15rem;
+		color: var(--floating-nav-button-ink);
+		font-size: 0.58rem;
+		font-weight: 850;
+	}
+
+	.floating-nav-login {
+		min-height: 2.5rem;
+	}
+
+	@media (max-width: 600px) {
+		.floating-navigation {
+			gap: 0.1rem;
+			padding: 0 0.35rem;
+		}
+
+		.floating-nav-brand {
+			gap: 0.3rem;
+			font-size: 0.62rem;
+		}
+
+		.floating-nav-brand img {
+			width: 2.5rem;
+		}
+
+		.floating-nav-links a,
+		.floating-nav-login {
+			padding: 0 0.55rem;
+			font-size: 0.68rem;
+		}
+
+		.floating-nav-actions {
+			gap: 0.2rem;
+		}
+	}
+
+	@media (max-width: 380px) {
+		.floating-nav-brand span,
+		.floating-nav-history {
+			display: none;
+		}
+	}
+
 	.cart-shell-header {
 		background: #061d42;
 		color: white;
@@ -527,7 +470,7 @@
 	:global(html[data-theme='dark'] .cart-back-button:hover) { background: rgba(51, 65, 85, 0.9); }
 	.cart-header-title { margin: 0; font-size: 1.05rem; font-weight: 800; line-height: 1.2; }
 	.cart-header-meta { margin: 0.25rem 0 0; color: #a8bddf; font-size: 0.625rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
-	main.cart-layout-main { display: flex; box-sizing: border-box; height: calc(100dvh - 5rem); min-height: 0; flex-direction: column; overflow: hidden; background: #e6f0fa; }
+	main.cart-layout-main { display: flex; box-sizing: border-box; height: calc(100dvh - 5.25rem); min-height: 0; flex-direction: column; overflow: hidden; background: #e6f0fa; }
 	:global(html[data-theme='dark'] main.cart-layout-main) { background: #0f172a; }
 	@media (min-width: 1024px) and (min-height: 700px) {
 		main.landing-viewport {
@@ -562,24 +505,26 @@
 	.profile-menu-container { position: relative; display: inline-flex; }
 	.site-brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.profile-trigger { display: flex; align-items: center; gap: 0.5rem; }
-	.student-id-badge { background: #2563eb; color: #ffffff; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.02em; line-height: 1; padding: 0.35rem 0.7rem; border-radius: 9999px; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+	.student-id-badge { background: var(--floating-nav-button); color: var(--floating-nav-button-ink); font-size: 0.68rem; font-weight: 800; letter-spacing: 0.02em; line-height: 1; padding: 0.35rem 0.7rem; border-radius: 9999px; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
 	.profile-avatar-button { position: relative; display: grid; flex: 0 0 2.75rem; aspect-ratio: 1; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%; cursor: pointer; overflow: hidden; }
 	.profile-avatar { display: grid; flex: 0 0 auto; aspect-ratio: 1; width: 1.3rem; height: 1.3rem; place-items: center; }
 	.profile-avatar-image { display: block; flex: 0 0 auto; aspect-ratio: 1; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 
 	/* Dropdown panel: minimalist light theme with subtle border + smooth transitions */
-	.profile-dropdown { position: absolute; top: calc(100% + 0.85rem); right: 0; width: 12rem; background: #ffffff; color: #1f2937; border: 1px solid #e5e9f0; border-radius: 0.85rem; box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16); padding: 0.4rem; z-index: 60; }
-	.profile-dropdown-item { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.55rem 0.65rem; border: 0; border-radius: 0.6rem; background: transparent; color: #1f2937; font-size: 0.8rem; font-weight: 700; text-align: left; text-decoration: none; cursor: pointer; transition: background 120ms ease, color 120ms ease; }
+	.profile-dropdown { position: absolute; top: calc(100% + 0.75rem); right: 0; width: 12rem; background: var(--card-surface, #172640); color: var(--text-primary, #edf4ff); border: 1px solid var(--card-border, #334866); border-radius: 0.85rem; box-shadow: 0 14px 32px rgba(15, 23, 42, 0.24); padding: 0.4rem; z-index: 60; backdrop-filter: blur(16px); }
+	.profile-dropdown-item { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.55rem 0.65rem; border: 0; border-radius: 0.6rem; background: transparent; color: var(--text-primary, #edf4ff); font-size: 0.8rem; font-weight: 700; text-align: left; text-decoration: none; cursor: pointer; transition: background 120ms ease, color 120ms ease; }
 	.profile-dropdown-item svg { width: 1.05rem; height: 1.05rem; flex-shrink: 0; }
-	.profile-dropdown-item:hover { background: #f1f5f9; }
+	.profile-dropdown-item:hover { background: var(--accent-soft, rgba(255, 255, 255, 0.1)); }
 	.logout-item { color: #dc2626; }
 	.logout-item:hover { background: #fef2f2; color: #b91c1c; }
 
-	:global(html[data-theme='dark'] .profile-dropdown) { background: #172640; border-color: #334866; box-shadow: 0 14px 32px rgba(0, 0, 0, 0.4); }
-	:global(html[data-theme='dark'] .profile-dropdown-item) { color: #edf4ff; }
-	:global(html[data-theme='dark'] .profile-dropdown-item:hover) { background: #223957; }
-	:global(html[data-theme='dark'] .logout-item) { color: #fca5a5; }
-	:global(html[data-theme='dark'] .logout-item:hover) { background: #3b1f24; color: #fecaca; }
+	:global(html[data-appearance]) .floating-navigation .profile-dropdown-item { color: var(--text-primary) !important; }
+	:global(html[data-appearance]) .floating-navigation .profile-dropdown-item:hover { background: var(--accent-soft) !important; }
+	:global(html[data-theme='dark']) .floating-navigation .logout-item { color: #fca5a5 !important; }
+	:global(html[data-appearance='qcu-navy-gold']) .floating-navigation .logout-item { color: #fca5a5 !important; }
+	:global(html[data-appearance='midnight-royal']) .floating-navigation .logout-item { color: #fca5a5 !important; }
+	:global(html[data-appearance='campus-sky-mist']) .floating-navigation .logout-item { color: #dc2626 !important; }
+	:global(html[data-theme='dark']) .floating-navigation .logout-item:hover { background: #3b1f24; color: #fecaca !important; }
 	:global(html[data-theme='dark']) { color-scheme: dark; background: #07152d; }
 	:global(html[data-theme='dark'] body) { background: #07152d; color: #edf4ff; }
 	:global(html[data-theme='dark'] main.min-h-screen) { background: #101d35 !important; }
@@ -648,59 +593,8 @@
 	:global(html[data-theme='dark'] .logout-confirmation-description) { color: #b8c8dd !important; }
 	:global(html[data-theme='dark'] .logout-confirmation-cancel) { background: #2b3b56 !important; color: #edf4ff !important; }
 	:global(html[data-theme='dark'] .logout-confirmation-cancel:hover) { background: #374b6b !important; }
-	:global(html[data-theme='light'] .site-header) { background: #ffffff !important; color: #07152d !important; border-bottom: 1px solid #d9e2ec; box-shadow: 0 2px 10px rgba(7, 21, 45, 0.08); }
-	:global(html[data-theme='light'] .site-header.landing-header) { background: rgba(234, 242, 252, 0.8) !important; color: #0c2340 !important; border-bottom: 1px solid rgba(125, 161, 205, 0.3) !important; box-shadow: 0 4px 16px rgba(12, 35, 64, 0.04) !important; backdrop-filter: blur(14px); }
-	:global(html[data-theme='light'] .site-header.shop-header) { background: rgba(234, 242, 252, 0.8) !important; color: #0c2340 !important; border-bottom: 1px solid rgba(125, 161, 205, 0.3) !important; box-shadow: 0 4px 16px rgba(12, 35, 64, 0.04) !important; backdrop-filter: blur(14px); }
-	:global(html[data-theme='light'] .site-header.catalog-header) { background: rgba(234, 242, 252, 0.8) !important; color: #0c2340 !important; border-bottom: 1px solid rgba(125, 161, 205, 0.3) !important; box-shadow: 0 4px 16px rgba(12, 35, 64, 0.04) !important; backdrop-filter: blur(14px); }
-	:global(html[data-theme='light'] .site-header > div > a) { color: #07152d !important; }
-	:global(html[data-theme='light'] .site-header nav:not(.mobile-menu-panel)) { background: #dbeafe !important; border-color: #93c5fd !important; box-shadow: none; }
-	:global(html[data-theme='light'] .site-header nav a), :global(html[data-theme='light'] .site-header nav button) { color: #1d4ed8 !important; }
-	:global(html[data-theme='dark'] .site-header) { background: #090d16 !important; }
-	:global(html[data-theme='dark'] .site-header.landing-header) { background: rgba(11, 17, 32, 0.8) !important; color: #f1f5f9 !important; border-bottom: 1px solid rgba(148, 163, 184, 0.12) !important; box-shadow: 0 4px 16px rgba(2, 6, 23, 0.12) !important; backdrop-filter: blur(14px); }
-	:global(html[data-theme='dark'] .site-header.shop-header) { background: rgba(11, 17, 32, 0.8) !important; color: #f1f5f9 !important; border-bottom: 1px solid rgba(148, 163, 184, 0.12) !important; box-shadow: 0 4px 16px rgba(2, 6, 23, 0.12) !important; backdrop-filter: blur(14px); }
-	:global(html[data-theme='dark'] .site-header.catalog-header) { background: rgba(11, 17, 32, 0.8) !important; color: #f1f5f9 !important; border-bottom: 1px solid rgba(148, 163, 184, 0.12) !important; box-shadow: 0 4px 16px rgba(2, 6, 23, 0.12) !important; backdrop-filter: blur(14px); }
-	.nav-active-indicator { position: absolute; z-index: 0; top: .3125rem; bottom: .3125rem; left: .3125rem; width: calc(50% - .4375rem); border-radius: 9999px; background: #ffffff; box-shadow: 0 1px 3px rgba(15, 23, 42, .16); opacity: 0; pointer-events: none; transform: translateX(0); transition: transform 300ms cubic-bezier(.22, 1, .36, 1), opacity 180ms ease; }
-	.nav-active-indicator.nav-active { opacity: 1; }
-	.nav-active-indicator.shop-active { transform: translateX(calc(100% + .25rem)); }
-	.nav-active-indicator.single { width: calc(100% - .625rem); }
-	:global(.landing-header .cart-count-badge) { border-color: #e6f0fa !important; }
-	:global(html[data-theme='dark'] .landing-header .cart-count-badge) { border-color: #0f172a !important; }
-	:global(html[data-theme='dark'] .site-header nav:not(.mobile-menu-panel)) { background: rgba(30, 58, 138, 0.35) !important; border-color: rgba(96, 165, 250, 0.35) !important; }
-	.mobile-menu-layer { position: fixed; z-index: 60; inset: 0; }
-	.mobile-menu-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: rgba(2, 6, 23, 0.58); }
-	.mobile-menu-panel { position: absolute; inset: 0 auto 0 0; display: flex; box-sizing: border-box; width: min(21rem, 88vw); height: 100vh; height: 100dvh; flex-direction: column; gap: .55rem; overflow-y: auto; overscroll-behavior: contain; border-right: 1px solid #26354d; background: #080f1f; padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom)); color: #f8fafc; box-shadow: 12px 0 32px rgba(0, 0, 0, .3); animation: mobile-drawer-enter 180ms ease-out both; }
-	.mobile-menu-link { display: flex; min-height: 2.75rem; align-items: center; border-radius: .6rem; padding: .65rem .75rem; color: inherit; font-size: .9rem; font-weight: 650; text-decoration: none; transition: background 120ms ease, color 120ms ease; }
-	.mobile-menu-link:hover { background: #172b4d; color: #bfdbfe; }
-	.mobile-menu-link:active { background: #294574; color: #fff; }
-	.mobile-menu-search { margin-bottom: .35rem; }
-	.mobile-menu-search-input { box-sizing: border-box; width: 100%; min-height: 2.75rem; border: 1px solid #334155; border-radius: .65rem; background: #101d35; padding: .65rem .8rem; color: #f8fafc; font: inherit; font-size: .85rem; }
-	.mobile-menu-search-input::placeholder { color: #94a3b8; }
-	.mobile-menu-toggle { flex: 0 0 2.75rem; width: 2.75rem; height: 2.75rem; place-items: center; }
 	.cart-icon-button { display: grid; flex: 0 0 2.5rem; width: 2.5rem; height: 2.5rem; aspect-ratio: 1; place-items: center; border-radius: 50%; }
 	.cart-count-badge { flex: 0 0 1rem; width: 1rem; height: 1rem; aspect-ratio: 1; }
-	:global(html[data-theme='light'] .mobile-menu-panel) { border-color: #cbd5e1; background: #f8fafc; color: #0f172a; box-shadow: 12px 0 32px rgba(15, 23, 42, .2); }
-	:global(html[data-theme='light'] .mobile-menu-link) { color: #0f172a; }
-	:global(html[data-theme='light'] .mobile-menu-link:hover) { background: #dbeafe; color: #1d4ed8; }
-	:global(html[data-theme='light'] .mobile-menu-link:active) { background: #bfdbfe; color: #1d4ed8; }
-	:global(html[data-theme='light'] .mobile-menu-search-input) { border-color: #cbd5e1; background: #fff; color: #0f172a; }
-	:global(html[data-theme='light'] .mobile-menu-search-input::placeholder) { color: #64748b; }
-	:global(html[data-theme='dark'] .mobile-menu-panel) { border-color: #334866; background: #080f1f; color: #edf4ff; }
-	:global(html[data-theme='dark'] .mobile-menu-link) { color: #edf4ff; }
-	:global(html[data-theme='dark'] .mobile-menu-link:hover) { background: #223957; color: #bfdbfe; }
-	:global(html[data-theme='dark'] .mobile-menu-link:active) { background: #294574; color: #fff; }
-	:global(html[data-theme='dark'] .mobile-menu-search-input) { border-color: #415878; background: #101d35; color: #edf4ff; }
-	@keyframes mobile-drawer-enter { from { transform: translateX(-100%); } to { transform: translateX(0); } }
-	@media (prefers-reduced-motion: reduce) { .mobile-menu-panel { animation: none; } }
-	@media (max-width: 560px) {
-		:global(.site-header > div) { gap: .35rem; padding-right: .625rem; padding-left: .625rem; }
-		:global(.site-header.landing-header > div), :global(.site-header.shop-header > div) { padding-right: 1.5rem; padding-left: 1.5rem; }
-		:global(.site-header > div > .ml-auto) { gap: .5rem; }
-		:global(.site-header .student-id-badge) { display: none; }
-		:global(.site-header .site-brand) { font-size: clamp(.8rem, 4vw, .95rem) !important; letter-spacing: .04em !important; }
-	}
-	@media (max-width: 767px) {
-		:global(.site-header a[aria-label='Purchase history']) { display: none; }
-	}
 	:global(::view-transition-group(cashier-nav-active)) {
 		animation-duration: 260ms;
 		animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
@@ -718,7 +612,7 @@
 </style>
 
 	<main
-		class="{isStorefront ? 'bg-transparent' : 'bg-zinc-50'}"
+		class="bg-transparent"
 		class:min-h-screen={!isStorefront && page.url.pathname !== '/cart'}
 		class:cart-layout-main={page.url.pathname === '/cart'}
 		class:dashboard-enter={page.data.user !== null && !isStorefront}
