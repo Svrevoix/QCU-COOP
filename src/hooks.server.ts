@@ -8,7 +8,7 @@ const roleHome = (role: AuthenticatedUser['role']) =>
 		: role === 'teacher'
 			? '/professor'
 			: role === 'admin'
-				? '/staff/admin'
+				? '/shop'
 				: '/staff/pos';
 
 export const handle: Handle = async ({ event, resolve }) => {
@@ -45,9 +45,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		if (user.role === 'cashier' && pathname !== '/staff/pos' && !pathname.startsWith('/staff/pos/')) {
 			throw redirect(303, '/staff/pos');
 		}
-		if (user.role === 'admin' && (pathname === '/staff/pos' || pathname.startsWith('/staff/pos/'))) {
-			throw redirect(303, '/staff/admin');
-		}
+		if (user.role === 'admin') throw redirect(303, '/shop');
 	}
 
 	const requiresCustomerAccount = customerAccountRoutes.some(

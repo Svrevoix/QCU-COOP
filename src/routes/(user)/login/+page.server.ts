@@ -106,7 +106,7 @@ export const actions: Actions = {
 			if ('error' in result) return fail(400, { mode: 'signup' as const, message: result.error });
 			return {
 				mode: 'login' as const,
-				success: 'Registration submitted. An administrator must approve your account before you can log in.'
+				success: 'Registration submitted. Your account must be approved before you can log in.'
 			};
 		}
 
@@ -125,7 +125,7 @@ export const actions: Actions = {
 		throw redirect(
 			303,
 			result.user.role === 'admin'
-				? '/staff/admin'
+				? '/shop'
 				: result.user.role === 'cashier'
 					? '/staff/pos/register'
 					: url.searchParams.get('redirect') === '/shop'
